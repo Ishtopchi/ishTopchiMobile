@@ -23,6 +23,7 @@ class Data {
   String? firstName;
   String? lastName;
   String? profilePicture;
+  String? contactEmail;
   String? birthDate;
   String? gender;
   bool? verified;
@@ -40,6 +41,7 @@ class Data {
     this.firstName,
     this.lastName,
     this.profilePicture,
+    this.contactEmail,
     this.birthDate,
     this.gender,
     this.verified,
@@ -58,6 +60,7 @@ class Data {
     firstName = json['first_name'];
     lastName = json['last_name'];
     profilePicture = json['profile_picture'];
+    contactEmail = json['contact_email'];
     birthDate = json['birth_date'];
     gender = json['gender'];
     verified = json['verified'];
@@ -88,6 +91,7 @@ class Data {
     data['first_name'] = firstName;
     data['last_name'] = lastName;
     data['profile_picture'] = profilePicture;
+    data['contact_email'] = contactEmail;
     data['birth_date'] = birthDate;
     data['gender'] = gender;
     data['verified'] = verified;

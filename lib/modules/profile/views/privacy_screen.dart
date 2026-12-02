@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../common/widgets/app_ui.dart';
 import '../../../config/theme/app_colors.dart';
@@ -108,14 +109,8 @@ class PrivacyScreen extends StatelessWidget {
     }
   }
 
-  void _openSettings() {
-    // Bu yerda maxfiylik sozlamalarini ochish uchun maxsus ekran yoki navigatsiya qo'shilishi mumkin
-    Get.snackbar(
-      'Xabar'.tr,
-      'Maxfiylik sozlamalari hozircha mavjud emas'.tr,
-      colorText: AppColors.textColor,
-      backgroundColor: AppColors.secondaryColor.withAlpha(100),
-    );
+  Future<void> _openSettings() async {
+    await openAppSettings();
   }
 }
 

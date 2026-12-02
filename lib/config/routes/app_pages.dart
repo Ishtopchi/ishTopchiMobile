@@ -11,7 +11,6 @@ import '../../modules/favorites/views/favorites_screen.dart';
 import '../../modules/login/bindings/login_binding.dart';
 import '../../modules/login/bindings/register_binding.dart';
 import '../../modules/login/views/login_screen.dart';
-import '../../modules/main/bindings/main_binding.dart';
 import '../../modules/main/views/main_screen.dart';
 import '../../modules/main/views/notifications_screen.dart';
 import '../../modules/messages/bindings/messages_binding.dart';
@@ -60,7 +59,6 @@ class AppPages {
     GetPage(
       name: AppRoutes.main,
       page: () => MainScreen(),
-      binding: MainBinding(),
       transition: Transition.fadeIn,
       transitionDuration: const Duration(milliseconds: 400),
     ),

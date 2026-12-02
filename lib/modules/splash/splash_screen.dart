@@ -83,6 +83,16 @@ class _SplashScreenState extends State<SplashScreen>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(26),
+                child: Image.asset(
+                  'assets/logo.jpg',
+                  width: 116,
+                  height: 116,
+                  fit: BoxFit.cover,
+                ),
+              ),
+              const SizedBox(height: 20),
               Text(
                 'Ishtopchi',
                 style: theme.textTheme.displaySmall?.copyWith(

@@ -28,6 +28,10 @@ class WishList implements PostInterface {
   @override
   final String? employmentType;
   @override
+  final String? postType;
+  @override
+  final String? serviceAvailability;
+  @override
   final String? createdAt;
   @override
   final String? updatedAt;
@@ -39,6 +43,8 @@ class WishList implements PostInterface {
   final Category? category;
   @override
   final District? district;
+  @override
+  final ServiceProvider? serviceProvider;
 
   WishList({
     this.id,
@@ -54,12 +60,15 @@ class WishList implements PostInterface {
     this.views,
     this.jobType,
     this.employmentType,
+    this.postType,
+    this.serviceAvailability,
     this.createdAt,
     this.updatedAt,
     this.user,
     this.location,
     this.category,
     this.district,
+    this.serviceProvider,
   });
 
   factory WishList.fromJson(Map<String, dynamic> json) {
@@ -77,6 +86,8 @@ class WishList implements PostInterface {
       views: json['views'],
       jobType: json['job_type'],
       employmentType: json['employment_type'],
+      postType: json['post_type'] ?? 'JOB',
+      serviceAvailability: json['service_availability'],
       createdAt: json['created_at'],
       updatedAt: json['updated_at'],
       user: json['user'] != null ? User.fromJson(json['user']) : null,
@@ -86,6 +97,10 @@ class WishList implements PostInterface {
           json['category'] != null ? Category.fromJson(json['category']) : null,
       district:
           json['district'] != null ? District.fromJson(json['district']) : null,
+      serviceProvider:
+          json['service_provider'] != null
+              ? ServiceProvider.fromJson(json['service_provider'])
+              : null,
     );
   }
 
@@ -104,6 +119,8 @@ class WishList implements PostInterface {
     data['views'] = views;
     data['job_type'] = jobType;
     data['employment_type'] = employmentType;
+    data['post_type'] = postType;
+    data['service_availability'] = serviceAvailability;
     data['created_at'] = createdAt;
     data['updated_at'] = updatedAt;
     if (user != null) {

@@ -108,7 +108,8 @@ class _SuccessNotificationState extends State<SuccessNotification>
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  'E’lon muvaffaqiyatli joylandi'.tr,
+                  'E’loningiz yuborildi. Admin tekshiruvidan so‘ng ilovada ko‘rinadi.'
+                      .tr,
                   style: theme.textTheme.titleMedium,
                   textAlign: TextAlign.center,
                 ),

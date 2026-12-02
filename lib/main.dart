@@ -13,7 +13,6 @@ import 'controllers/theme_controller.dart';
 import 'core/utils/device_capabilities.dart';
 import 'modules/ad_posting/controllers/ad_posting_controller.dart';
 import 'modules/favorites/controllers/favorites_controller.dart';
-import 'modules/main/controllers/main_controller.dart';
 import 'modules/profile/controllers/profile_controller.dart';
 
 Future<void> main() async {
@@ -28,7 +27,6 @@ Future<void> main() async {
   Get.put(FuncController());
   Get.put(ProfileController());
   Get.put(ApiController());
-  Get.put(MainController());
   Get.put(AdPostingController());
   Get.put(FavoritesController());
   Get.put(MessagesController());

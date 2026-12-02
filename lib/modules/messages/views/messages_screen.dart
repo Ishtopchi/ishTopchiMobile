@@ -9,6 +9,7 @@ import '../../../config/routes/app_routes.dart';
 import '../../../config/theme/app_theme.dart';
 import '../../../controllers/funcController.dart';
 import '../../../core/models/chat_rooms.dart';
+import '../../../core/utils/salary_format.dart';
 import '../controllers/messages_controller.dart';
 
 /// Suhbatlar roʻyxati.
@@ -204,7 +205,7 @@ class _PostOwnerRoomCard extends StatelessWidget {
                 if (post.salaryFrom != null || post.salaryTo != null) ...[
                   const SizedBox(height: 6),
                   Text(
-                    '${post.salaryFrom ?? 'Noma\'lum'} - ${post.salaryTo ?? 'Noma\'lum'} UZS',
+                    '${formatSalary(post.salaryFrom)} – ${formatSalary(post.salaryTo)} UZS',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(

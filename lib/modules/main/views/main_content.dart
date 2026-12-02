@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:ishtopchi/modules/main/views/skeleton_post_card.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pull_to_refresh_flutter3/pull_to_refresh_flutter3.dart';
@@ -15,6 +16,7 @@ import '../../../config/theme/app_theme.dart';
 import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
 import '../../../core/utils/breakpoints.dart';
+import '../../../core/utils/salary_format.dart';
 
 /// Asosiy lenta: qidiruv, filtr paneli va eʼlonlar roʻyxati.
 ///
@@ -26,7 +28,10 @@ import '../../../core/utils/breakpoints.dart';
 /// va `ScrollController` avval har bir qayta qurishda yangidan yaratilib,
 /// hech qachon `dispose` qilinmasdi.
 class MainContent extends StatefulWidget {
-  const MainContent({super.key});
+  const MainContent({super.key, this.focusSearch = false});
+
+  /// Qidiruv tabiga kirilganda qidiruv maydoniga fokus beradi.
+  final bool focusSearch;
 
   @override
   State<MainContent> createState() => _MainContentState();
@@ -39,6 +44,7 @@ class _MainContentState extends State<MainContent> {
     initialRefresh: false,
   );
   final ScrollController scrollController = ScrollController();
+  final FocusNode _searchFocusNode = FocusNode();
 
   /// Qidiruv soʻrovini kechiktirish taymeri.
   ///
@@ -46,18 +52,89 @@ class _MainContentState extends State<MainContent> {
   /// yuboriladi. Avval har bosishda roʻyxat tozalanib, tarmoqqa yangi
   /// soʻrov ketardi va yozish paytida ekran qotib qolardi.
   Timer? _searchDebounce;
+  bool _serviceSearchSelected = false;
+  late final Worker _serviceListingsSync = ever<int>(
+    funcController.serviceListingsRevision,
+    (_) {
+      if (mounted && _searchPostType == 'SERVICE') _reloadFromStart();
+    },
+  );
+
+  String? get _searchPostType {
+    return funcController.mainFeedFilter.value == 'SERVICE' ? 'SERVICE' : 'JOB';
+  }
+
+  void _selectMainFeedFilter(String value) {
+    final next = funcController.mainFeedFilter.value == value ? 'ALL' : value;
+    setState(() {
+      funcController.mainFeedFilter.value = next;
+      _serviceSearchSelected = next == 'SERVICE';
+      funcController.serviceSearchMode.value = _serviceSearchSelected;
+      if (!widget.focusSearch) {
+        funcController.searchQuery.value = '';
+        _searchController.clear();
+      }
+      funcController.jobType.value =
+          const {'FULL_TIME', 'DAILY', 'REMOTE'}.contains(next) ? next : null;
+      funcController.employmentType.value = null;
+      funcController.selectedCategory.value = null;
+      if (next != 'SERVICE') funcController.serviceAvailability.value = null;
+    });
+    apiController
+        .fetchCategories(categoryType: next == 'SERVICE' ? 'SERVICE' : 'JOB')
+        .then((categories) {
+          if (mounted) funcController.categories.assignAll(categories);
+        });
+    _reloadFromStart();
+  }
 
   /// Qidiruv matni. Boshlangʻich qiymat kontrollerdan olinadi — ekran
   /// qayta qurilganda yozilgan soʻz yoʻqolmaydi.
   late final TextEditingController _searchController = TextEditingController(
     text: funcController.searchQuery.value,
   );
+  late final Worker _searchSync = ever<String>(funcController.searchQuery, (
+    value,
+  ) {
+    if (_searchController.text != value) {
+      _searchController.value = TextEditingValue(
+        text: value,
+        selection: TextSelection.collapsed(offset: value.length),
+      );
+    }
+  });
+
+  @override
+  void initState() {
+    super.initState();
+    _serviceListingsSync;
+    _serviceSearchSelected =
+        widget.focusSearch && funcController.serviceSearchMode.value;
+    if (widget.focusSearch) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocusNode.requestFocus();
+      });
+      apiController
+          .fetchCategories(
+            categoryType:
+                funcController.mainFeedFilter.value == 'SERVICE'
+                    ? 'SERVICE'
+                    : 'JOB',
+          )
+          .then((categories) {
+            if (mounted) funcController.categories.assignAll(categories);
+          });
+    }
+  }
 
   @override
   void dispose() {
+    _serviceListingsSync.dispose();
     _searchDebounce?.cancel();
+    _searchSync.dispose();
     refreshController.dispose();
     scrollController.dispose();
+    _searchFocusNode.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -70,6 +147,7 @@ class _MainContentState extends State<MainContent> {
     await apiController.fetchPosts(
       search: funcController.searchQuery.value,
       page: 1,
+      postType: _searchPostType,
     );
     refreshController.refreshCompleted();
   }
@@ -81,6 +159,7 @@ class _MainContentState extends State<MainContent> {
       await apiController.fetchPosts(
         page: funcController.currentPage.value,
         search: funcController.searchQuery.value,
+        postType: _searchPostType,
       );
     }
     refreshController.loadComplete();
@@ -94,88 +173,636 @@ class _MainContentState extends State<MainContent> {
     await apiController.fetchPosts(
       page: 1,
       search: funcController.searchQuery.value,
+      postType: _searchPostType,
     );
+  }
+
+  Future<void> _selectServiceSort(String value) async {
+    if (value == 'nearest') {
+      try {
+        if (!await Geolocator.isLocationServiceEnabled()) {
+          Get.snackbar(
+            'Joylashuv o‘chiq'.tr,
+            'Yaqin xizmatlarni saralash uchun joylashuvni yoqing'.tr,
+          );
+          return;
+        }
+        var permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.denied)
+          permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied ||
+            permission == LocationPermission.deniedForever) {
+          Get.snackbar(
+            'Ruxsat kerak'.tr,
+            'Yaqin xizmatlar uchun joylashuvga ruxsat bering'.tr,
+          );
+          return;
+        }
+        final position = await Geolocator.getCurrentPosition();
+        funcController.serviceLatitude.value = position.latitude;
+        funcController.serviceLongitude.value = position.longitude;
+        funcController.serviceSort.value = value;
+      } catch (error) {
+        Get.snackbar('Joylashuv olinmadi'.tr, error.toString());
+      }
+    } else {
+      funcController.serviceSort.value = value;
+    }
+  }
+
+  Future<void> _setNearbySearch(bool enabled) async {
+    if (!enabled) {
+      funcController.nearbySearchEnabled.value = false;
+      funcController.serviceLatitude.value = null;
+      funcController.serviceLongitude.value = null;
+      if (funcController.serviceSort.value == 'nearest') {
+        funcController.serviceSort.value = 'newest';
+      }
+      return;
+    }
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        Get.snackbar(
+          'Joylashuv o‘chiq'.tr,
+          'Yaqin atrofdagi e’lonlar uchun joylashuvni yoqing'.tr,
+        );
+        return;
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        Get.snackbar(
+          'Ruxsat kerak'.tr,
+          'Yaqin atrofdagi e’lonlar uchun joylashuvga ruxsat bering'.tr,
+        );
+        return;
+      }
+      final position = await Geolocator.getCurrentPosition();
+      funcController.serviceLatitude.value = position.latitude;
+      funcController.serviceLongitude.value = position.longitude;
+      funcController.nearbySearchEnabled.value = true;
+    } catch (error) {
+      Get.snackbar('Joylashuv olinmadi'.tr, error.toString());
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     // Keng ekranda lenta chetdan chetga choʻzilmaydi — kartalar
     // oʻqiladigan ustunda qoladi. Telefonda hech narsa oʻzgarmaydi.
+    final serviceUnavailable =
+        widget.focusSearch &&
+        _serviceSearchSelected &&
+        !ApiController.serviceApiEnabled;
+
     return AppContentWidth(
-      child: Column(
-        children: [
-          // Ilgari joylashuv, eʼlonlar soni, filtr va koʻrinish tugmasi
-          // bitta qatorga tiqilgan edi — tuman nomi uzun boʻlsa, qolganlari
-          // siqilib qolardi. Endi har birining oʻz joyi bor: qidiruv va
-          // filtr bir qatorda, natija va koʻrinish ikkinchisida.
+      child:
+          serviceUnavailable
+              ? CustomScrollView(
+                slivers: [
+                  SliverToBoxAdapter(child: _buildFeedHeaderContent(context)),
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: AppEmptyState(
+                      icon: LucideIcons.wrench,
+                      title: 'Xizmat bo‘limi tayyorlanmoqda'.tr,
+                      message:
+                          'Xizmat e’lonlari server qismi yangilangach shu yerda ko‘rinadi.'
+                              .tr,
+                      actionLabel: 'Ishlar'.tr,
+                      actionIcon: const Icon(LucideIcons.arrowLeft),
+                      onAction: () {
+                        setState(() {
+                          _serviceSearchSelected = false;
+                          funcController.serviceSearchMode.value = false;
+                        });
+                        _reloadFromStart();
+                      },
+                    ),
+                  ),
+                ],
+              )
+              : RefreshComponent(
+                refreshController: refreshController,
+                scrollController: scrollController,
+                onRefresh: _onRefresh,
+                onLoading: _onLoading,
+                enablePullUp: funcController.hasMore.value,
+                // Qidiruv, tur tanlash va natijalar bitta scroll ichida.
+                // Pastga aylantirganda eʼlonlar ketma-ket ochiladi.
+                child: CustomScrollView(
+                  slivers: [
+                    SliverToBoxAdapter(child: _buildFeedHeaderContent(context)),
+                    Obx(() {
+                      if (funcController.isLoading.value &&
+                          funcController.posts.isEmpty) {
+                        return _buildList(
+                          context,
+                          itemCount: 6,
+                          builder: (context, index) => const SkeletonPostCard(),
+                        );
+                      }
+
+                      if (funcController.posts.isEmpty) {
+                        return SliverToBoxAdapter(
+                          child: AppEmptyState(
+                            icon: LucideIcons.fileText,
+                            title: 'Postlar mavjud emas'.tr,
+                            message: 'Postlar topilmadi tavsifi'.tr,
+                            actionLabel: 'Qayta yuklash'.tr,
+                            actionIcon: const Icon(LucideIcons.refreshCw),
+                            onAction: _onRefresh,
+                          ),
+                        );
+                      }
+
+                      return _buildList(
+                        context,
+                        itemCount: funcController.posts.length,
+                        builder: (context, index) {
+                          final post = funcController.posts[index];
+                          return AppReveal(
+                            delay: AppReveal.step(index),
+                            child: PostCard(post: post, mePost: false),
+                          );
+                        },
+                      );
+                    }),
+                  ],
+                ),
+              ),
+    );
+  }
+
+  Widget _buildFeedHeaderContent(BuildContext context) {
+    return Column(
+      children: [
+        if (widget.focusSearch)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+            child: _buildSearchTypeSwitch(context),
+          ),
+        // Ilgari joylashuv, eʼlonlar soni, filtr va koʻrinish tugmasi
+        // bitta qatorga tiqilgan edi — tuman nomi uzun boʻlsa, qolganlari
+        // siqilib qolardi. Endi har birining oʻz joyi bor: qidiruv va
+        // filtr bir qatorda, natija va koʻrinish ikkinchisida.
+        if (widget.focusSearch)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: AppReveal(child: _buildSearchRow(context)),
+          )
+        else ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: _buildHomeHero(context),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 16, 12),
-            child: AppReveal(
-              delay: AppReveal.step(1),
-              child: _buildFeedHeader(context),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: AppReveal(child: _buildSearchRow(context)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Obx(() => _buildHomeActions(context)),
+          ),
+        ],
+        if (widget.focusSearch) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Obx(() => _buildQuickCategories(context)),
+          ),
+        ],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 16, 12),
+          child: AppReveal(
+            delay: AppReveal.step(1),
+            child:
+                widget.focusSearch
+                    ? _buildRecommendedHeader(context)
+                    : _buildHomeFeedHeader(context),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHomeHero(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            colors.primary,
+            Color.lerp(colors.primary, Colors.black, .24)!,
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: colors.primary.withValues(alpha: .2),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            right: 12,
+            top: 12,
+            bottom: 12,
+            child: Icon(
+              LucideIcons.sparkles,
+              size: 92,
+              color: colors.onPrimary.withValues(alpha: .18),
             ),
           ),
-          Expanded(
-            child: RefreshComponent(
-              refreshController: refreshController,
-              scrollController: scrollController,
-              onRefresh: _onRefresh,
-              onLoading: _onLoading,
-              enablePullUp: funcController.hasMore.value,
-              // Roʻyxat toʻgʻridan-toʻgʻri `SmartRefresher` ga beriladi.
-              // Ilgari bu yerda `Obx` turardi va paket kontentni aylanadigan
-              // koʻrinish deb tanimasdi: roʻyxatni bitta slayverga oʻrab,
-              // cheksiz balandlik berardi. Shuning uchun `ListView` ni
-              // `shrinkWrap` bilan ishlatishga toʻgʻri kelardi va u barcha
-              // kartalarni birdan qurardi. Endi slayverlar toʻgʻridan-toʻgʻri
-              // beriladi — roʻyxat faqat koʻrinib turganini quradi.
-              child: CustomScrollView(
-                slivers: [
-                  Obx(() {
-                    if (funcController.isLoading.value &&
-                        funcController.posts.isEmpty) {
-                      return _buildList(
-                        context,
-                        itemCount: 6,
-                        builder: (context, index) => const SkeletonPostCard(),
-                      );
-                    }
-
-                    if (funcController.posts.isEmpty) {
-                      return SliverToBoxAdapter(
-                        child: AppEmptyState(
-                          icon: LucideIcons.fileText,
-                          title: 'Postlar mavjud emas'.tr,
-                          message: 'Postlar topilmadi tavsifi'.tr,
-                          actionLabel: 'Qayta yuklash'.tr,
-                          actionIcon: const Icon(LucideIcons.refreshCw),
-                          onAction: _onRefresh,
-                        ),
-                      );
-                    }
-
-                    return _buildList(
-                      context,
-                      itemCount: funcController.posts.length,
-                      builder: (context, index) {
-                        final post = funcController.posts[index];
-                        return AppReveal(
-                          delay: AppReveal.step(index),
-                          child: PostCard(post: post, mePost: false),
-                        );
-                      },
-                    );
-                  }),
-                ],
-              ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 92, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Sizga mos ish va xizmatlarni toping!'.tr,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    color: colors.onPrimary,
+                    fontWeight: FontWeight.w800,
+                    height: 1.12,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                Text(
+                  'Minglab e’lonlar va qulay qidiruv bir joyda.'.tr,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onPrimary.withValues(alpha: .86),
+                    height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 13),
+                FilledButton.icon(
+                  onPressed: () => _searchFocusNode.requestFocus(),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: colors.onPrimary,
+                    foregroundColor: colors.primary,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(LucideIcons.search, size: 16),
+                  label: Text('Ish qidirishni boshlash'.tr),
+                ),
+              ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildHomeActions(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final actions = <
+      ({
+        String title,
+        String subtitle,
+        String filter,
+        IconData icon,
+        Color tint,
+        VoidCallback onTap,
+      })
+    >[
+      (
+        title: 'Doimiy ishlar',
+        subtitle: 'Doimiy ish o‘rinlari',
+        filter: 'FULL_TIME',
+        icon: LucideIcons.search,
+        tint: colors.primary,
+        onTap: () => _selectMainFeedFilter('FULL_TIME'),
+      ),
+      (
+        title: 'Xizmatlar',
+        subtitle: 'Ustalar va xizmatlar',
+        filter: 'SERVICE',
+        icon: LucideIcons.wrench,
+        tint: const Color(0xFF159B8C),
+        onTap: () => _selectMainFeedFilter('SERVICE'),
+      ),
+      (
+        title: 'Kunlik ishlar',
+        subtitle: 'Qisqa muddatli ish',
+        filter: 'DAILY',
+        icon: LucideIcons.calendarDays,
+        tint: const Color(0xFFE7A12B),
+        onTap: () => _selectMainFeedFilter('DAILY'),
+      ),
+      (
+        title: 'Masofaviy ishlar',
+        subtitle: 'Frilanserlik ishlar',
+        filter: 'REMOTE',
+        icon: LucideIcons.laptop,
+        tint: const Color(0xFF8056D9),
+        onTap: () => _selectMainFeedFilter('REMOTE'),
+      ),
+    ];
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < actions.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(
+            child: _HomeActionTile(
+              title: actions[i].title.tr,
+              subtitle: actions[i].subtitle.tr,
+              selected:
+                  funcController.mainFeedFilter.value == actions[i].filter,
+              icon: actions[i].icon,
+              tint: actions[i].tint,
+              onTap: actions[i].onTap,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildHomeFeedHeader(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final muted = colors.onSurface.withValues(alpha: .55);
+    return Row(
+      children: [
+        Expanded(
+          flex: 3,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Obx(
+                () => Text(
+                  switch (funcController.mainFeedFilter.value) {
+                    'FULL_TIME' => 'Doimiy ishlar'.tr,
+                    'SERVICE' => 'Xizmatlar'.tr,
+                    'DAILY' => 'Kunlik ishlar'.tr,
+                    'REMOTE' => 'Masofaviy ishlar'.tr,
+                    _ => 'Sizga mos ishlar'.tr,
+                  },
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 3),
+              Obx(
+                () => Row(
+                  children: [
+                    Icon(LucideIcons.mapPin, size: 13, color: muted),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        '${funcController.userMe.value.data?.district?.name ?? 'Viloyat'.tr} · ${funcController.totalPosts.value} ${'ta e’lon'.tr}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: muted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Flexible(
+          flex: 2,
+          child: TextButton(
+            onPressed: () => _searchFocusNode.requestFocus(),
+            child: Text('Barchasini ko‘rish'.tr, textAlign: TextAlign.center),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSearchTypeSwitch(BuildContext context) {
+    return _buildMainFeedFilters(context);
+  }
+
+  Widget _buildMainFeedFilters(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    const options = <(String, String, IconData)>[
+      ('FULL_TIME', 'Doimiy ishlar', LucideIcons.briefcaseBusiness),
+      ('SERVICE', 'Xizmatlar', LucideIcons.wrench),
+      ('DAILY', 'Kunlik ishlar', LucideIcons.calendarDays),
+      ('REMOTE', 'Masofaviy ishlar', LucideIcons.laptop),
+    ];
+    return SizedBox(
+      height: 42,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: options.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final (value, label, icon) = options[index];
+          final selected = funcController.mainFeedFilter.value == value;
+          return ChoiceChip(
+            avatar: Icon(icon, size: 16),
+            label: Text(label.tr),
+            selected: selected,
+            showCheckmark: false,
+            onSelected: (_) => _selectMainFeedFilter(value),
+            selectedColor: colors.primary,
+            backgroundColor: colors.surfaceContainerHighest.withValues(
+              alpha: .6,
+            ),
+            side: BorderSide.none,
+            labelStyle: TextStyle(
+              color: selected ? colors.onPrimary : colors.onSurface,
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildQuickCategories(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final categories = funcController.categories.take(8).toList();
+    if (categories.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: 84,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: categories.length + 1,
+        separatorBuilder: (_, _) => const SizedBox(width: 9),
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return _CategoryShortcut(
+              title: 'Barchasi'.tr,
+              icon: LucideIcons.layoutGrid,
+              selected: funcController.selectedCategory.value == null,
+              onTap: () {
+                funcController.selectedCategory.value = null;
+                _reloadFromStart();
+              },
+            );
+          }
+          final category = categories[index - 1];
+          final id = category['id'] as int?;
+          final title = category['title']?.toString() ?? '';
+          final icons = [
+            LucideIcons.wrench,
+            LucideIcons.zap,
+            LucideIcons.camera,
+            LucideIcons.hammer,
+            LucideIcons.paintbrush,
+            LucideIcons.palette,
+            LucideIcons.truck,
+            LucideIcons.layoutGrid,
+          ];
+          return _CategoryShortcut(
+            title: title,
+            icon: icons[(index - 1) % icons.length],
+            selected: id != null && funcController.selectedCategory.value == id,
+            onTap:
+                id == null
+                    ? null
+                    : () {
+                      funcController.selectedCategory.value = id;
+                      _reloadFromStart();
+                    },
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildQuickJobFilters(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    const options = <(String?, String)>[
+      (null, 'Barchasi'),
+      ('DAILY', 'Kunlik'),
+      ('FULL_TIME', 'Doimiy'),
+      ('REMOTE', 'Masofaviy'),
+    ];
+    return SizedBox(
+      height: 34,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: options.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 7),
+        itemBuilder: (context, index) {
+          final (value, label) = options[index];
+          final selected = funcController.jobType.value == value;
+          return ChoiceChip(
+            label: Text(label.tr),
+            selected: selected,
+            showCheckmark: false,
+            onSelected: (_) {
+              funcController.jobType.value = value;
+              _reloadFromStart();
+            },
+            selectedColor: colors.primary,
+            backgroundColor: colors.surfaceContainerHighest.withValues(
+              alpha: .6,
+            ),
+            side: BorderSide.none,
+            labelStyle: TextStyle(
+              color: selected ? colors.onPrimary : colors.onSurface,
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildQuickServiceFilters(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    const options = <(String?, String)>[
+      (null, 'Barchasi'),
+      ('AVAILABLE', 'Bo‘shman'),
+      ('BUSY', 'Bandman'),
+    ];
+    return SizedBox(
+      height: 34,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: options.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 7),
+        itemBuilder: (context, index) {
+          final (value, label) = options[index];
+          final selected = funcController.serviceAvailability.value == value;
+          return ChoiceChip(
+            label: Text(label.tr),
+            selected: selected,
+            showCheckmark: false,
+            onSelected: (_) {
+              setState(() => funcController.serviceAvailability.value = value);
+              _reloadFromStart();
+            },
+            selectedColor: colors.primary,
+            backgroundColor: colors.surfaceContainerHighest.withValues(
+              alpha: .6,
+            ),
+            side: BorderSide.none,
+            labelStyle: TextStyle(
+              color: selected ? colors.onPrimary : colors.onSurface,
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildRecommendedHeader(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                (_serviceSearchSelected
+                        ? 'Tavsiya etilgan xizmatlar'
+                        : 'Tavsiya etilgan ishlar')
+                    .tr,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Obx(
+                () => Text(
+                  '${_groupDigits(funcController.totalPosts.value)} ${'ta e’lon'.tr}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurface.withValues(alpha: .58),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Obx(
+          () => _ViewToggle(
+            isGrid: funcController.isGridView.value,
+            onChanged: (grid) => funcController.isGridView.value = grid,
+          ),
+        ),
+      ],
     );
   }
 
@@ -198,7 +825,11 @@ class _MainContentState extends State<MainContent> {
     funcController.currentPage.value = 1;
     funcController.hasMore.value = true;
     funcController.posts.clear();
-    await apiController.fetchPosts(search: value, page: 1);
+    await apiController.fetchPosts(
+      search: value,
+      page: 1,
+      postType: _searchPostType,
+    );
     refreshController.refreshCompleted();
   }
 
@@ -213,6 +844,7 @@ class _MainContentState extends State<MainContent> {
         funcController.minPrice.value,
         funcController.maxPrice.value,
         funcController.jobType.value,
+        funcController.nearbySearchEnabled.value ? true : null,
       ].where((value) => value != null).length;
 
   /// Qidiruv maydoni va filtr tugmasi.
@@ -229,6 +861,7 @@ class _MainContentState extends State<MainContent> {
           Expanded(
             child: TextField(
               controller: _searchController,
+              focusNode: _searchFocusNode,
               style: Theme.of(context).textTheme.bodyLarge,
               textInputAction: TextInputAction.search,
               // Bezak mavzudagi `inputDecorationTheme` dan keladi.
@@ -310,15 +943,30 @@ class _MainContentState extends State<MainContent> {
                 ),
               ),
               const SizedBox(height: 3),
-              Obx(
-                () => Row(
+              Obx(() {
+                final selectedDistrictId =
+                    funcController.selectedDistrict.value;
+                final selectedDistrict =
+                    selectedDistrictId == null
+                        ? null
+                        : funcController.districts
+                            .where(
+                              (district) =>
+                                  district['id'] == selectedDistrictId,
+                            )
+                            .firstOrNull;
+                final districtName =
+                    selectedDistrict?['name']?.toString() ??
+                    funcController.userMe.value.data?.district?.name ??
+                    'Viloyat'.tr;
+
+                return Row(
                   children: [
                     Icon(LucideIcons.mapPin, size: 13, color: muted),
                     const SizedBox(width: 5),
                     Flexible(
                       child: Text(
-                        funcController.userMe.value.data?.district?.name ??
-                            'Viloyat'.tr,
+                        districtName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -328,8 +976,8 @@ class _MainContentState extends State<MainContent> {
                       ),
                     ),
                   ],
-                ),
-              ),
+                );
+              }),
             ],
           ),
         ),
@@ -418,17 +1066,30 @@ class _MainContentState extends State<MainContent> {
       apiController.fetchRegions().then((regions) {
         funcController.regions.assignAll(regions);
         if (regions.isNotEmpty && funcController.selectedRegion.value == null) {
-          funcController.selectedRegion.value = regions.first['id'] as int;
-          apiController
-              .fetchDistricts(funcController.selectedRegion.value!)
-              .then((districts) {
-                funcController.districts.assignAll(districts);
-                if (districts.isNotEmpty &&
-                    funcController.selectedDistrict.value == null) {
-                  funcController.selectedDistrict.value =
-                      districts.first['id'] as int;
-                }
-              });
+          final profileDistrict = funcController.userMe.value.data?.district;
+          final profileRegionId = profileDistrict?.region?.id;
+          final availableRegionIds =
+              regions.map((region) => region['id'] as int).toSet();
+          final initialRegionId =
+              profileRegionId != null &&
+                      availableRegionIds.contains(profileRegionId)
+                  ? profileRegionId
+                  : regions.first['id'] as int;
+          funcController.selectedRegion.value = initialRegionId;
+          apiController.fetchDistricts(initialRegionId).then((districts) {
+            funcController.districts.assignAll(districts);
+            if (districts.isNotEmpty &&
+                funcController.selectedDistrict.value == null) {
+              final availableDistrictIds =
+                  districts.map((district) => district['id'] as int).toSet();
+              final profileDistrictId = profileDistrict?.id;
+              funcController.selectedDistrict.value =
+                  profileDistrictId != null &&
+                          availableDistrictIds.contains(profileDistrictId)
+                      ? profileDistrictId
+                      : districts.first['id'] as int;
+            }
+          });
         }
       });
     }
@@ -521,50 +1182,152 @@ class _MainContentState extends State<MainContent> {
                                 ),
                       ),
                       const SizedBox(height: 26),
-                      AppSectionLabel(text: 'Maosh'.tr),
+                      AppSectionLabel(
+                        text: (_serviceSearchSelected ? 'Narx' : 'Maosh').tr,
+                      ),
                       _buildPriceFields(theme),
                       const SizedBox(height: 26),
-                      AppSectionLabel(text: 'Ish turi'.tr),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final (value, label) in _jobTypes)
-                            _ChoicePill(
-                              label: label.tr,
-                              selected: funcController.jobType.value == value,
-                              // Tanlangan tugmani qayta bosish tanlovni
-                              // bekor qiladi.
-                              onTap:
-                                  () =>
-                                      funcController.jobType.value =
-                                          funcController.jobType.value == value
-                                              ? null
-                                              : value,
-                            ),
+                      if (_serviceSearchSelected) ...[
+                        AppSectionLabel(text: 'Tajriba (yil)'.tr),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            for (final value in [0, 1, 3, 5, 10])
+                              _ChoicePill(
+                                label: value == 0 ? 'Barchasi'.tr : '$value+',
+                                selected:
+                                    funcController.serviceExperienceMin.value ==
+                                    value,
+                                onTap:
+                                    () =>
+                                        funcController
+                                            .serviceExperienceMin
+                                            .value = value,
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
+                        AppSectionLabel(text: 'Saralash'.tr),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final (value, label) in <(String, String)>[
+                              ('newest', 'Eng yangi'),
+                              ('nearest', 'Eng yaqin'),
+                              ('completed', 'Ko‘p xizmat bajargan'),
+                              ('rating', 'Yuqori reyting'),
+                            ])
+                              _ChoicePill(
+                                label: label.tr,
+                                selected:
+                                    funcController.serviceSort.value == value,
+                                onTap: () => _selectServiceSort(value),
+                              ),
+                          ],
+                        ),
+                        if (funcController.serviceLatitude.value != null) ...[
+                          const SizedBox(height: 14),
+                          AppSectionLabel(text: 'Masofa'.tr),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              for (final radius in [5, 10, 25, 50])
+                                _ChoicePill(
+                                  label: '$radius km',
+                                  selected:
+                                      funcController.serviceRadiusKm.value ==
+                                      radius,
+                                  onTap:
+                                      () =>
+                                          funcController.serviceRadiusKm.value =
+                                              radius,
+                                ),
+                            ],
+                          ),
                         ],
-                      ),
-                      const SizedBox(height: 26),
-                      AppSectionLabel(text: 'Bandlik turi'.tr),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final (value, label) in _employmentTypes)
-                            _ChoicePill(
-                              label: label.tr,
-                              selected:
-                                  funcController.employmentType.value == value,
-                              onTap:
-                                  () =>
-                                      funcController.employmentType.value =
-                                          funcController.employmentType.value ==
-                                                  value
-                                              ? null
-                                              : value,
-                            ),
+                      ] else ...[
+                        AppSectionLabel(text: 'Yaqin atrof'.tr),
+                        _ChoicePill(
+                          label:
+                              funcController.nearbySearchEnabled.value
+                                  ? 'Yaqin ishlar yoqilgan'
+                                  : 'Yaqin ishlarni ko‘rsatish',
+                          selected: funcController.nearbySearchEnabled.value,
+                          onTap:
+                              () => _setNearbySearch(
+                                !funcController.nearbySearchEnabled.value,
+                              ),
+                        ),
+                        if (funcController.nearbySearchEnabled.value) ...[
+                          const SizedBox(height: 14),
+                          AppSectionLabel(text: 'Masofa'.tr),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              for (final radius in [5, 10, 25, 50])
+                                _ChoicePill(
+                                  label: '$radius km',
+                                  selected:
+                                      funcController.serviceRadiusKm.value ==
+                                      radius,
+                                  onTap:
+                                      () =>
+                                          funcController.serviceRadiusKm.value =
+                                              radius,
+                                ),
+                            ],
+                          ),
                         ],
-                      ),
+                        const SizedBox(height: 24),
+                        AppSectionLabel(text: 'Ish turi'.tr),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final (value, label) in _jobTypes)
+                              _ChoicePill(
+                                label: label.tr,
+                                selected: funcController.jobType.value == value,
+                                // Tanlangan tugmani qayta bosish tanlovni
+                                // bekor qiladi.
+                                onTap:
+                                    () =>
+                                        funcController.jobType.value =
+                                            funcController.jobType.value ==
+                                                    value
+                                                ? null
+                                                : value,
+                              ),
+                          ],
+                        ),
+                      ],
+                      if (!_serviceSearchSelected) ...[
+                        const SizedBox(height: 26),
+                        AppSectionLabel(text: 'Bandlik turi'.tr),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final (value, label) in _employmentTypes)
+                              _ChoicePill(
+                                label: label.tr,
+                                selected:
+                                    funcController.employmentType.value ==
+                                    value,
+                                onTap:
+                                    () =>
+                                        funcController.employmentType.value =
+                                            funcController
+                                                        .employmentType
+                                                        .value ==
+                                                    value
+                                                ? null
+                                                : value,
+                              ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -694,8 +1457,12 @@ class _MainContentState extends State<MainContent> {
       children: [
         Expanded(
           child: TextFormField(
-            initialValue: funcController.minPrice.value,
+            initialValue:
+                funcController.minPrice.value == null
+                    ? null
+                    : formatSalary(funcController.minPrice.value),
             keyboardType: TextInputType.number,
+            inputFormatters: const [SalaryInputFormatter()],
             style: theme.textTheme.bodyMedium,
             decoration: InputDecoration(
               labelText: 'Narxdan'.tr,
@@ -704,10 +1471,10 @@ class _MainContentState extends State<MainContent> {
             onChanged:
                 (value) =>
                     funcController.minPrice.value =
-                        value.isEmpty ? null : value,
+                        value.isEmpty ? null : salaryDigits(value),
             validator: (value) {
               if (value != null && value.isNotEmpty) {
-                final numValue = double.tryParse(value);
+                final numValue = double.tryParse(salaryDigits(value));
                 if (numValue == null || numValue < 0) {
                   return "Iltimos, to'g'ri narx kiriting".tr;
                 }
@@ -719,8 +1486,12 @@ class _MainContentState extends State<MainContent> {
         const SizedBox(width: 12),
         Expanded(
           child: TextFormField(
-            initialValue: funcController.maxPrice.value,
+            initialValue:
+                funcController.maxPrice.value == null
+                    ? null
+                    : formatSalary(funcController.maxPrice.value),
             keyboardType: TextInputType.number,
+            inputFormatters: const [SalaryInputFormatter()],
             style: theme.textTheme.bodyMedium,
             decoration: InputDecoration(
               labelText: 'Narxgacha'.tr,
@@ -729,10 +1500,10 @@ class _MainContentState extends State<MainContent> {
             onChanged:
                 (value) =>
                     funcController.maxPrice.value =
-                        value.isEmpty ? null : value,
+                        value.isEmpty ? null : salaryDigits(value),
             validator: (value) {
               if (value != null && value.isNotEmpty) {
-                final numValue = double.tryParse(value);
+                final numValue = double.tryParse(salaryDigits(value));
                 if (numValue == null || numValue < 0) {
                   return "Iltimos, to'g'ri narx kiriting".tr;
                 }
@@ -858,6 +1629,202 @@ class _AnimatedCount extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
         );
       },
+    );
+  }
+}
+
+class _HomeActionTile extends StatelessWidget {
+  const _HomeActionTile({
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.icon,
+    required this.tint,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final IconData icon;
+  final Color tint;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Material(
+      color:
+          selected
+              ? colors.primary.withValues(alpha: .14)
+              : theme.cardTheme.color ?? colors.surfaceContainer,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 110),
+          padding: const EdgeInsets.fromLTRB(8, 10, 8, 9),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color:
+                  selected
+                      ? colors.primary.withValues(alpha: .85)
+                      : colors.onSurface.withValues(alpha: .07),
+              width: selected ? 1.3 : 1,
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.start,
+            children: [
+              Container(
+                width: 39,
+                height: 39,
+                decoration: BoxDecoration(
+                  color: tint.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: Icon(icon, color: tint, size: 20),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 11.5,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.onSurface.withValues(alpha: .57),
+                  fontSize: 9.5,
+                  height: 1.1,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchTypeButton extends StatelessWidget {
+  const _SearchTypeButton({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Expanded(
+      child: Material(
+        color: selected ? colors.primary : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 17,
+                  color: selected ? colors.onPrimary : colors.onSurface,
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: selected ? colors.onPrimary : colors.onSurface,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryShortcut extends StatelessWidget {
+  const _CategoryShortcut({
+    required this.title,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: 72,
+      child: Material(
+        color:
+            selected
+                ? colors.primary.withValues(alpha: .1)
+                : colors.surfaceContainerHighest.withValues(alpha: .58),
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 9),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 21,
+                  color: selected ? colors.primary : colors.onSurface,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    height: 1.1,
+                    color: colors.onSurface,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

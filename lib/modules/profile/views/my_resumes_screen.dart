@@ -59,11 +59,19 @@ class MyResumesScreenState extends State<MyResumesScreen> {
           }
 
           if (funcController.resumes.isEmpty) {
-            return AppEmptyState(
-              icon: LucideIcons.fileText,
-              title: 'Rezyumelar mavjud emas'.tr,
-              message:
-                  'Yangi rezyume yaratish uchun yuqoridagi tugmani bosing'.tr,
+            return Column(
+              children: [
+                _ResumeCount(count: 0),
+                Expanded(
+                  child: AppEmptyState(
+                    icon: LucideIcons.fileText,
+                    title: 'Rezyumelar mavjud emas'.tr,
+                    message:
+                        'Yangi rezyume yaratish uchun pastdagi tugmani bosing'
+                            .tr,
+                  ),
+                ),
+              ],
             );
           }
 
@@ -74,9 +82,11 @@ class MyResumesScreenState extends State<MyResumesScreen> {
             color: theme.colorScheme.primary,
             child: ListView.builder(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-              itemCount: funcController.resumes.length,
+              itemCount: funcController.resumes.length + 1,
               itemBuilder: (context, index) {
-                final resume = funcController.resumes[index];
+                if (index == 0)
+                  return _ResumeCount(count: funcController.resumes.length);
+                final resume = funcController.resumes[index - 1];
                 return AppReveal(
                   delay: AppReveal.step(index),
                   child: _ResumeCard(
@@ -98,7 +108,10 @@ class MyResumesScreenState extends State<MyResumesScreen> {
             label: 'Yangi rezyume yaratish'.tr,
             leading: const Icon(LucideIcons.plus),
             filled: true,
-            onPressed: () => Get.to(() => CreateResumeScreen()),
+            onPressed:
+                funcController.resumes.length >= 5
+                    ? null
+                    : () => Get.to(() => CreateResumeScreen()),
           ),
         ),
       ),
@@ -235,6 +248,25 @@ class _ResumeCard extends StatelessWidget {
                         ],
                       ),
                     ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: (resume.isPublic ? colors.primary : muted)
+                            .withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        resume.isPublic ? 'Ochiq' : 'Yopiq',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: resume.isPublic ? colors.primary : muted,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                     IconButton(
                       onPressed: onDelete,
                       icon: Icon(
@@ -292,6 +324,29 @@ class _ResumeCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ResumeCount extends StatelessWidget {
+  const _ResumeCount({required this.count});
+  final int count;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            'Rezyumelar: $count / 5',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+        ),
+        Text(
+          count >= 5 ? 'Limit to‘ldi' : 'Yana ${5 - count} ta qo‘shish mumkin',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    ),
+  );
 }
 
 /// Rezyume kartasidagi kichik yorliq.

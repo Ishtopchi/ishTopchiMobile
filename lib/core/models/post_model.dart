@@ -54,6 +54,10 @@ class Data implements PostInterface {
   @override
   String? employmentType;
   @override
+  String? postType;
+  @override
+  String? serviceAvailability;
+  @override
   String? createdAt;
   @override
   String? updatedAt;
@@ -65,6 +69,7 @@ class Data implements PostInterface {
   Category? category;
   @override
   District? district;
+  ServiceProvider? serviceProvider;
 
   Data({
     this.id,
@@ -80,12 +85,14 @@ class Data implements PostInterface {
     this.views,
     this.jobType,
     this.employmentType,
+    this.postType,
     this.createdAt,
     this.updatedAt,
     this.user,
     this.location,
     this.category,
     this.district,
+    this.serviceProvider,
   });
 
   Data.fromJson(Map<String, dynamic> json) {
@@ -102,6 +109,8 @@ class Data implements PostInterface {
     views = json['views'];
     jobType = json['job_type'];
     employmentType = json['employment_type'];
+    postType = json['post_type'] ?? 'JOB';
+    serviceAvailability = json['service_availability'];
     createdAt = json['created_at'];
     updatedAt = json['updated_at'];
     user = json['user'] != null ? User.fromJson(json['user']) : null;
@@ -111,6 +120,10 @@ class Data implements PostInterface {
         json['category'] != null ? Category.fromJson(json['category']) : null;
     district =
         json['district'] != null ? District.fromJson(json['district']) : null;
+    serviceProvider =
+        json['service_provider'] != null
+            ? ServiceProvider.fromJson(json['service_provider'])
+            : null;
   }
 
   Map<String, dynamic> toJson() {
@@ -128,6 +141,8 @@ class Data implements PostInterface {
     data['views'] = views;
     data['job_type'] = jobType;
     data['employment_type'] = employmentType;
+    data['post_type'] = postType;
+    data['service_availability'] = serviceAvailability;
     data['created_at'] = createdAt;
     data['updated_at'] = updatedAt;
     if (user != null) {
@@ -142,8 +157,34 @@ class Data implements PostInterface {
     if (district != null) {
       data['district'] = district!.toJson();
     }
+    if (serviceProvider != null)
+      data['service_provider'] = serviceProvider!.toJson();
     return data;
   }
+}
+
+class ServiceProvider {
+  int? id;
+  String? specialty;
+  String? availability;
+  String? availableUntil;
+  int? experienceYears;
+
+  ServiceProvider.fromJson(Map<String, dynamic> json) {
+    id = json['id'];
+    specialty = json['specialty'];
+    availability = json['availability'];
+    availableUntil = json['available_until'];
+    experienceYears = json['experience_years'];
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'specialty': specialty,
+    'availability': availability,
+    'available_until': availableUntil,
+    'experience_years': experienceYears,
+  };
 }
 
 class User {
@@ -337,11 +378,14 @@ abstract class PostInterface {
   int? get views;
   String? get jobType;
   String? get employmentType;
+  String? get postType;
+  String? get serviceAvailability;
   String? get createdAt;
   String? get updatedAt;
   User? get user;
   Location? get location;
   Category? get category;
   District? get district;
+  ServiceProvider? get serviceProvider;
   Map<String, dynamic> toJson(); // toJson metodini qo‘shish
 }

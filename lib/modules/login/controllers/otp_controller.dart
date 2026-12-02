@@ -1,27 +1,27 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:pin_code_fields/pin_code_fields.dart';
 import 'package:ishtopchi/core/services/show_toast.dart';
+
 import '../../../controllers/api_controller.dart';
 
 class OtpController extends GetxController {
   final resendAvailable = false.obs;
   final remainingSeconds = 60.obs;
+  final isVerifying = false.obs;
+  final isResending = false.obs;
+  final codeComplete = false.obs;
+  final errorMessage = RxnString();
 
-  // 🔑 Qo‘shilganlar:
-  final isError = false.obs; // rangni boshqarish
-  late TextEditingController pinTEC;
-  late StreamController<ErrorAnimationType> errorCtrl;
-
-  late final RxInt _countdown;
-  late final RxBool _isResending;
+  late final TextEditingController pinTEC;
+  late final StreamController<ErrorAnimationType> errorCtrl;
+  Timer? _timer;
 
   @override
   void onInit() {
     super.onInit();
-    _countdown = remainingSeconds;
-    _isResending = resendAvailable;
     pinTEC = TextEditingController();
     errorCtrl = StreamController<ErrorAnimationType>();
     startTimer();
@@ -29,54 +29,76 @@ class OtpController extends GetxController {
 
   @override
   void onClose() {
-    super.onClose();
-    //pinTEC.dispose();
+    _timer?.cancel();
+    pinTEC.dispose();
     errorCtrl.close();
+    super.onClose();
   }
 
   void startTimer() {
+    _timer?.cancel();
     resendAvailable.value = false;
     remainingSeconds.value = 60;
-
-    ever(remainingSeconds, (seconds) {
-      if (seconds == 0) {
-        resendAvailable.value = true;
-      }
-    });
-
-    Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (remainingSeconds.value > 0) {
-        remainingSeconds.value--;
-      } else {
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (isClosed) {
         timer.cancel();
+      } else if (remainingSeconds.value <= 1) {
+        remainingSeconds.value = 0;
+        resendAvailable.value = true;
+        timer.cancel();
+      } else {
+        remainingSeconds.value--;
       }
     });
   }
 
-  void resendCode(String phone) {
-    if (resendAvailable.value) {
+  Future<void> resendCode(String phone) async {
+    if (!resendAvailable.value || isResending.value || isVerifying.value)
+      return;
+    isResending.value = true;
+    try {
+      final sent = await Get.find<ApiController>().generateOtp(
+        phone,
+        openVerification: false,
+      );
+      if (isClosed || !sent) return;
+      pinTEC.clear();
+      updateCode('');
+      startTimer();
       ShowToast.show(
-        'Kod yuborildi',
-        'Yangi kod telefoningizga yuborildi',
+        'Kod yuborildi'.tr,
+        'Yangi kod Telegramga yuborildi.'.tr,
         1,
         1,
       );
-      ApiController().generateOtp(phone);
-      startTimer();
+    } finally {
+      if (!isClosed) isResending.value = false;
     }
   }
 
-  // 🔥 Xatolik bo‘lsa qizarish + shake + clear qilish:
-  void triggerOtpError() {
-    isError.value = true;
-    errorCtrl.add(ErrorAnimationType.shake);
-    // Silkinish ko‘rinsin, so‘ng clear qilamiz
-    Future.delayed(const Duration(milliseconds: 200), () {
-      pinTEC.clear();
-    });
-    // 3 soniyadan so‘ng qayta default rangga qaytariladi
-    Future.delayed(const Duration(seconds: 3), () {
-      isError.value = false;
-    });
+  void updateCode(String value) {
+    codeComplete.value = RegExp(r'^[0-9]{6}$').hasMatch(value);
+    errorMessage.value = null;
+  }
+
+  Future<void> verifyOtp() async {
+    if (!codeComplete.value ||
+        isVerifying.value ||
+        isResending.value ||
+        isClosed)
+      return;
+    isVerifying.value = true;
+    errorMessage.value = null;
+    try {
+      final error = await Get.find<ApiController>().loginWithOtp(
+        otp: pinTEC.text,
+      );
+      if (!isClosed && error != null) {
+        errorMessage.value = error;
+        errorCtrl.add(ErrorAnimationType.shake);
+      }
+    } finally {
+      if (!isClosed) isVerifying.value = false;
+    }
   }
 }

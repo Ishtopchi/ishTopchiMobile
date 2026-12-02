@@ -54,6 +54,8 @@ class MeData implements MePostInterface {
   @override
   String? employmentType;
   @override
+  String? postType;
+  @override
   String? createdAt;
   @override
   String? updatedAt;
@@ -80,6 +82,7 @@ class MeData implements MePostInterface {
     this.views,
     this.jobType,
     this.employmentType,
+    this.postType,
     this.createdAt,
     this.updatedAt,
     this.user,
@@ -102,6 +105,7 @@ class MeData implements MePostInterface {
     views = json['views'];
     jobType = json['job_type'];
     employmentType = json['employment_type'];
+    postType = json['post_type'] ?? 'JOB';
     createdAt = json['created_at'];
     updatedAt = json['updated_at'];
     user = json['user'] != null ? MeUser.fromJson(json['user']) : null;
@@ -129,6 +133,7 @@ class MeData implements MePostInterface {
     data['views'] = views;
     data['job_type'] = jobType;
     data['employment_type'] = employmentType;
+    data['post_type'] = postType;
     data['created_at'] = createdAt;
     data['updated_at'] = updatedAt;
     if (user != null) {
@@ -338,6 +343,7 @@ abstract class MePostInterface {
   int? get views;
   String? get jobType;
   String? get employmentType;
+  String? get postType;
   String? get createdAt;
   String? get updatedAt;
   MeUser? get user;

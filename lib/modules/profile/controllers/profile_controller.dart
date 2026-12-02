@@ -1,7 +1,7 @@
-import 'dart:io';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:ishtopchi/modules/profile/views/my_posts_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../common/widgets/bottom_sheets.dart';
@@ -22,7 +22,7 @@ import '../../../core/services/show_toast.dart';
 
 class ProfileController extends GetxController {
   final appVersion = '1.0.5';
-  final hasToken = false.obs;
+  RxBool get hasToken => funcController.hasToken;
   final RxBool isLoadingUser = false.obs;
   final RxBool isLoadingRegions = false.obs;
   final RxBool isLoadingDistricts = false.obs;
@@ -31,25 +31,27 @@ class ProfileController extends GetxController {
   final RxList<Map<String, dynamic>> districts = <Map<String, dynamic>>[].obs;
   final RxString selectedRegionId = ''.obs;
   final RxString selectedDistrictId = '0'.obs;
-  final Rx<File?> selectedImage = Rx<File?>(null);
+  final Rx<XFile?> selectedImage = Rx<XFile?>(null);
   final RxString selectedGender = ''.obs;
+  int _districtRequestVersion = 0;
 
   final FuncController funcController = Get.find<FuncController>();
+  late final Worker _sessionWorker;
 
   @override
   void onInit() {
     super.onInit();
     _checkTokenAndLoadUser();
     loadRegions();
-    ever(funcController.globalToken, (_) => _checkTokenAndLoadUser());
-    ever(selectedRegionId, (regionId) {
-      if (regionId.isNotEmpty && regionId != '0') {
-        loadDistricts(int.parse(regionId));
-      } else {
-        districts.clear();
-        selectedDistrictId.value = '0';
-      }
+    _sessionWorker = ever<bool>(hasToken, (signedIn) {
+      if (signedIn) loadUser();
     });
+  }
+
+  @override
+  void onClose() {
+    _sessionWorker.dispose();
+    super.onClose();
   }
 
   void launchExternalUrl(String url) async {
@@ -91,8 +93,7 @@ class ProfileController extends GetxController {
   void onLoginTap() => Get.offNamed('/login');
 
   Future<void> _checkTokenAndLoadUser() async {
-    final token = funcController.getToken();
-    hasToken.value = token != null && token.isNotEmpty;
+    funcController.getToken();
 
     if (hasToken.value && !isLoadingUser.value) {
       await loadUser();
@@ -128,7 +129,19 @@ class ProfileController extends GetxController {
       final fetchedRegions = await ApiController().fetchRegions();
       regions.value = fetchedRegions;
       if (fetchedRegions.isNotEmpty && selectedRegionId.value.isEmpty) {
-        selectedRegionId.value = fetchedRegions.first['id'].toString();
+        final profileRegionId =
+            funcController.userMe.value.data?.district?.region?.id;
+        final availableIds =
+            fetchedRegions.map((region) => region['id'].toString()).toSet();
+        selectedRegionId.value =
+            profileRegionId != null &&
+                    availableIds.contains(profileRegionId.toString())
+                ? profileRegionId.toString()
+                : fetchedRegions.first['id'].toString();
+      }
+      final selectedId = int.tryParse(selectedRegionId.value);
+      if (selectedId != null) {
+        await loadDistricts(selectedId, preserveSelection: true);
       }
     } catch (e) {
       print('loadRegions xatolik: $e');
@@ -138,21 +151,70 @@ class ProfileController extends GetxController {
     }
   }
 
-  Future<void> loadDistricts(int regionId) async {
+  Future<void> selectRegion(String regionId) async {
+    if (regionId == selectedRegionId.value) return;
+    selectedRegionId.value = regionId;
+    selectedDistrictId.value = '0';
+    districts.clear();
+
+    final parsedId = int.tryParse(regionId);
+    if (parsedId == null) {
+      _districtRequestVersion++;
+      isLoadingDistricts.value = false;
+      return;
+    }
+    await loadDistricts(parsedId);
+  }
+
+  Future<void> loadDistricts(
+    int regionId, {
+    bool preserveSelection = false,
+  }) async {
+    final requestVersion = ++_districtRequestVersion;
+    final previousDistrictId = selectedDistrictId.value;
     try {
       isLoadingDistricts.value = true;
       districts.clear();
-      selectedDistrictId.value = '0';
-      final fetchedDistricts = await ApiController().fetchDistricts(regionId);
-      districts.value = fetchedDistricts;
-      if (fetchedDistricts.isNotEmpty) {
-        selectedDistrictId.value = fetchedDistricts.first['id'].toString();
+      if (!preserveSelection) selectedDistrictId.value = '0';
+      Map<String, dynamic>? selectedRegion;
+      for (final region in regions) {
+        if (region['id'].toString() == regionId.toString()) {
+          selectedRegion = region;
+          break;
+        }
+      }
+      final embeddedDistricts = selectedRegion?['districts'];
+      final fetchedDistricts =
+          embeddedDistricts is List
+              ? embeddedDistricts
+                  .whereType<Map>()
+                  .map((district) => Map<String, dynamic>.from(district))
+                  .toList()
+              : <Map<String, dynamic>>[];
+      final districtsForRegion =
+          fetchedDistricts.isNotEmpty
+              ? fetchedDistricts
+              : await ApiController().fetchDistricts(regionId);
+      if (requestVersion != _districtRequestVersion ||
+          selectedRegionId.value != regionId.toString()) {
+        return;
+      }
+      districts.value = districtsForRegion;
+      final existingDistrictIsValid = districtsForRegion.any(
+        (district) => district['id'].toString() == previousDistrictId,
+      );
+      if (preserveSelection && existingDistrictIsValid) {
+        selectedDistrictId.value = previousDistrictId;
+      } else if (districtsForRegion.isNotEmpty) {
+        selectedDistrictId.value = districtsForRegion.first['id'].toString();
       }
     } catch (e) {
       print('loadDistricts xatolik: $e');
       ShowToast.show('Xatolik', 'Tumanlarni yuklashda xato yuz berdi', 2, 1);
     } finally {
-      isLoadingDistricts.value = false;
+      if (requestVersion == _districtRequestVersion) {
+        isLoadingDistricts.value = false;
+      }
     }
   }
 
@@ -224,8 +286,6 @@ class ProfileController extends GetxController {
           TextButton(
             onPressed: () async {
               await funcController.deleteToken();
-              hasToken.value = false;
-              Navigator.of(Get.context!).pop();
               Get.offAllNamed('/login');
               ShowToast.show('Muvaffaqiyatli'.tr, 'Tizimdan chiqildi'.tr, 1, 1);
             },

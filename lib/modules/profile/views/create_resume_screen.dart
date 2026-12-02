@@ -20,12 +20,15 @@ class CreateResumeScreen extends StatefulWidget {
 }
 
 class _CreateResumeScreenState extends State<CreateResumeScreen> {
+  late final CreateResumeController controller;
   late final TextEditingController titleController;
   late final TextEditingController contentController;
 
   @override
   void initState() {
     super.initState();
+    controller = Get.put(CreateResumeController());
+    controller.loadResumeData(widget.resume);
     titleController = TextEditingController();
     contentController = TextEditingController();
   }
@@ -39,8 +42,6 @@ class _CreateResumeScreenState extends State<CreateResumeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final controller = Get.put(CreateResumeController());
-    controller.loadResumeData(widget.resume);
     if (controller.titleController.value != titleController.text) {
       titleController.text = controller.titleController.value;
     }
@@ -84,7 +85,6 @@ class _CreateResumeScreenState extends State<CreateResumeScreen> {
                 hint: 'O‘zingiz haqingizda qisqacha...'.tr,
                 controller: contentController,
                 maxLines: 4,
-                icon: LucideIcons.alignLeft,
                 onChanged:
                     (value) => controller.contentController.value = value,
               ),
@@ -94,6 +94,30 @@ class _CreateResumeScreenState extends State<CreateResumeScreen> {
             AppReveal(
               delay: AppReveal.step(2),
               child: _buildFilePicker(controller),
+            ),
+            const SizedBox(height: 12),
+            Obx(
+              () => Card(
+                child: SwitchListTile.adaptive(
+                  value: controller.isPublic.value,
+                  onChanged: (value) => controller.isPublic.value = value,
+                  secondary: Icon(
+                    controller.isPublic.value
+                        ? LucideIcons.globe
+                        : LucideIcons.lockKeyhole,
+                  ),
+                  title: Text(
+                    controller.isPublic.value
+                        ? 'Ochiq rezyume'
+                        : 'Yopiq rezyume',
+                  ),
+                  subtitle: Text(
+                    controller.isPublic.value
+                        ? 'Ish beruvchilar rezyumengizni ko‘rishi mumkin.'
+                        : 'Rezyumengiz boshqalarga ko‘rinmaydi. Ariza yuborishda tanlashingiz mumkin.',
+                  ),
+                ),
+              ),
             ),
             const SizedBox(height: 18),
             AppSectionLabel(text: 'Ta’lim'.tr),
@@ -139,9 +163,18 @@ class _CreateResumeScreenState extends State<CreateResumeScreen> {
                     }).toList(),
               ),
             ),
-            _AddButton(
-              label: '+ Ta’lim qo‘shish'.tr,
-              onTap: () => controller.addEducation(),
+            Obx(
+              () => _AddButton(
+                label:
+                    controller.educationList.length >=
+                            CreateResumeController.maxEducationEntries
+                        ? 'Ta’lim limiti: 5 ta'.tr
+                        : '+ Ta’lim qo‘shish'.tr,
+                onTap: controller.addEducation,
+                enabled:
+                    controller.educationList.length <
+                    CreateResumeController.maxEducationEntries,
+              ),
             ),
             const SizedBox(height: 18),
             AppSectionLabel(text: 'Tajriba'.tr),
@@ -188,9 +221,18 @@ class _CreateResumeScreenState extends State<CreateResumeScreen> {
                     }).toList(),
               ),
             ),
-            _AddButton(
-              label: '+ Tajriba qo‘shish'.tr,
-              onTap: () => controller.addExperience(),
+            Obx(
+              () => _AddButton(
+                label:
+                    controller.experienceList.length >=
+                            CreateResumeController.maxExperienceEntries
+                        ? 'Tajriba limiti: 5 ta'.tr
+                        : '+ Tajriba qo‘shish'.tr,
+                onTap: controller.addExperience,
+                enabled:
+                    controller.experienceList.length <
+                    CreateResumeController.maxExperienceEntries,
+              ),
             ),
             const SizedBox(height: 28),
             Obx(
@@ -255,7 +297,7 @@ class _CreateResumeScreenState extends State<CreateResumeScreen> {
               ? (widget.resume?.fileUrl != null &&
                       widget.resume!.fileUrl!.isNotEmpty
                   ? widget.resume!.fileUrl!.split('/').last
-                  : 'PDF yoki rasm tanlang'.tr)
+                  : 'Rasm tanlang'.tr)
               : controller.selectedFile.value!.path.split('/').last;
 
       return Material(
@@ -403,10 +445,15 @@ class _EntryBlock extends StatelessWidget {
 
 /// "Qoʻshish" tugmasi — konturli, punktir taassurotini beruvchi.
 class _AddButton extends StatelessWidget {
-  const _AddButton({required this.label, required this.onTap});
+  const _AddButton({
+    required this.label,
+    required this.onTap,
+    this.enabled = true,
+  });
 
   final String label;
   final VoidCallback onTap;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -418,7 +465,7 @@ class _AddButton extends StatelessWidget {
       color: Colors.transparent,
       borderRadius: radius,
       child: InkWell(
-        onTap: onTap,
+        onTap: enabled ? onTap : null,
         borderRadius: radius,
         child: Container(
           height: 48,
@@ -426,7 +473,7 @@ class _AddButton extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: radius,
             border: Border.all(
-              color: colors.primary.withValues(alpha: 0.35),
+              color: colors.primary.withValues(alpha: enabled ? 0.35 : 0.18),
               width: 1.2,
             ),
           ),
@@ -434,7 +481,10 @@ class _AddButton extends StatelessWidget {
             label,
             style: theme.textTheme.labelLarge?.copyWith(
               fontSize: 14,
-              color: colors.primary,
+              color:
+                  enabled
+                      ? colors.primary
+                      : colors.onSurface.withValues(alpha: .48),
             ),
           ),
         ),

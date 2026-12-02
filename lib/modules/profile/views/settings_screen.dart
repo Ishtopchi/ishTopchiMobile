@@ -18,6 +18,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final GetStorage storage = GetStorage();
   late ThemeController themeController;
+  late ProfileController profileController;
   bool _notificationsEnabled = true;
   String _selectedLanguage = 'uz';
 
@@ -32,6 +33,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     themeController = Get.find<ThemeController>();
+    profileController = Get.find<ProfileController>();
     _loadSettings();
   }
 
@@ -117,6 +119,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
           const SizedBox(height: 16),
+          Obx(() {
+            if (!profileController.hasToken.value) {
+              return const SizedBox.shrink();
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AppSectionLabel(text: 'Hisob'.tr),
+                AppReveal(
+                  delay: const Duration(milliseconds: 145),
+                  child: AppTile(
+                    icon: LucideIcons.logOut,
+                    title: 'Akkauntdan chiqish'.tr,
+                    subtitle: 'Ushbu qurilmadagi hisobdan chiqish'.tr,
+                    onTap: profileController.onLogoutTap,
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+            );
+          }),
           AppSectionLabel(text: 'Boshqa'.tr),
           AppReveal(
             delay: const Duration(milliseconds: 170),

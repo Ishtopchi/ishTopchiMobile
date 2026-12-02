@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
-import 'package:ishtopchi/controllers/api_controller.dart';
 import 'package:pin_code_fields/pin_code_fields.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../common/widgets/app_ui.dart';
 import '../../../config/theme/app_brand.dart';
 import '../controllers/otp_controller.dart';
+
+const _localTestAuth = bool.fromEnvironment('ISHTOPCHI_LOCAL_TEST_AUTH');
 
 /// Telegram orqali kirishning ikkinchi qadami — tasdiqlash kodi.
 class OtpVerificationScreen extends StatelessWidget {
@@ -41,7 +43,7 @@ class OtpVerificationScreen extends StatelessWidget {
             const SizedBox(height: 12),
             AppReveal(
               child: AppHeading(
-                title: 'SMS orqali yuborilgan kodni kiriting'.tr,
+                title: 'Telegram orqali yuborilgan kodni kiriting'.tr,
                 titleSize: 26,
               ),
             ),
@@ -60,12 +62,39 @@ class OtpVerificationScreen extends StatelessWidget {
             // avval Telegramdan kodni olishi kerak.
             AppReveal(
               delay: const Duration(milliseconds: 100),
-              child: _buildTelegramHint(theme, colors),
+              child:
+                  _localTestAuth
+                      ? _buildLocalTestHint(theme, colors)
+                      : _buildTelegramHint(theme, colors),
             ),
             const SizedBox(height: 30),
             AppReveal(
               delay: const Duration(milliseconds: 150),
               child: _buildPinField(context, colors),
+            ),
+            Obx(() {
+              final error = controller.errorMessage.value;
+              if (error == null) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(error.tr, style: TextStyle(color: colors.error)),
+              );
+            }),
+            const SizedBox(height: 12),
+            Obx(
+              () => FilledButton(
+                onPressed:
+                    controller.codeComplete.value &&
+                            !controller.isVerifying.value &&
+                            !controller.isResending.value
+                        ? controller.verifyOtp
+                        : null,
+                child: Text(
+                  controller.isVerifying.value
+                      ? 'Tekshirilmoqda…'.tr
+                      : 'Tasdiqlash'.tr,
+                ),
+              ),
             ),
             const SizedBox(height: 10),
             AppReveal(
@@ -85,7 +114,7 @@ class OtpVerificationScreen extends StatelessWidget {
   /// avvalgidek `errorCtrl` orqali keladi.
   Widget _buildPinField(BuildContext context, ColorScheme colors) {
     return Obx(() {
-      final hasError = controller.isError.value;
+      final hasError = controller.errorMessage.value != null;
       final field = AppBrand.fieldColors(colors, Theme.of(context).brightness);
       final borderColor = hasError ? colors.error : field.border;
       final selectedColor = hasError ? colors.error : field.focus;
@@ -95,6 +124,9 @@ class OtpVerificationScreen extends StatelessWidget {
         length: 6,
         controller: controller.pinTEC,
         errorAnimationController: controller.errorCtrl,
+        autoDisposeControllers: false,
+        enabled: !controller.isVerifying.value && !controller.isResending.value,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         keyboardType: TextInputType.number,
         animationType: AnimationType.fade,
         textStyle: TextStyle(
@@ -118,15 +150,7 @@ class OtpVerificationScreen extends StatelessWidget {
         enableActiveFill: true,
         animationDuration: const Duration(milliseconds: 200),
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        onChanged: (value) async {
-          if (value.length == 6) {
-            final ok = await ApiController().loginWithOtp(otp: value);
-            if (!ok) {
-              // qizarish + silkinish + tozalash + 3s dan keyin tiklash
-              controller.triggerOtpError();
-            }
-          }
-        },
+        onChanged: controller.updateCode,
       );
     });
   }
@@ -134,18 +158,15 @@ class OtpVerificationScreen extends StatelessWidget {
   /// Kodni qayta yuborish yoki qolgan vaqt.
   Widget _buildResend(ColorScheme colors) {
     return Obx(() {
-      final available = controller.resendAvailable.value;
+      final resending = controller.isResending.value;
+      final available =
+          controller.resendAvailable.value &&
+          !controller.isVerifying.value &&
+          !resending;
 
       return Align(
         child: TextButton(
-          onPressed:
-              available
-                  ? () {
-                    if (controller.resendAvailable.value) {
-                      controller.resendCode(phone);
-                    }
-                  }
-                  : () {},
+          onPressed: available ? () => controller.resendCode(phone) : null,
           style: TextButton.styleFrom(
             foregroundColor:
                 available
@@ -153,7 +174,9 @@ class OtpVerificationScreen extends StatelessWidget {
                     : colors.onSurface.withValues(alpha: 0.5),
           ),
           child: Text(
-            available
+            resending
+                ? 'Yuborilmoqda…'.tr
+                : controller.resendAvailable.value
                 ? 'Kodni qayta yuborish'.tr
                 : 'Qayta yuborish mumkin: ${controller.remainingSeconds.value}s',
           ),
@@ -163,6 +186,22 @@ class OtpVerificationScreen extends StatelessWidget {
   }
 
   /// Telegram kanalini ochadigan yordam qatori.
+  Widget _buildLocalTestHint(ThemeData theme, ColorScheme colors) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.primary.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.primary.withValues(alpha: 0.25)),
+      ),
+      child: Text(
+        'Lokal sinov uchun tasdiqlash kodi: 123456',
+        style: theme.textTheme.bodyMedium?.copyWith(color: colors.primary),
+        textAlign: TextAlign.center,
+      ),
+    );
+  }
+
   Widget _buildTelegramHint(ThemeData theme, ColorScheme colors) {
     final radius = BorderRadius.circular(16);
 

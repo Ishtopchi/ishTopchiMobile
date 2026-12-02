@@ -7,6 +7,8 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../config/theme/app_theme.dart';
 import '../../core/utils/breakpoints.dart';
+import '../../core/utils/salary_format.dart';
+import '../../core/models/me_post_model.dart';
 import '../../controllers/api_controller.dart';
 import '../../controllers/funcController.dart';
 import '../../core/models/post_model.dart';
@@ -424,6 +426,13 @@ class PostCard extends StatelessWidget {
                   ),
                 ),
               ),
+              if (post.user?.verified == true) ...[
+                const SizedBox(width: 4),
+                Tooltip(
+                  message: 'Tasdiqlangan foydalanuvchi'.tr,
+                  child: Icon(LucideIcons.badgeCheck, size: 15, color: colors.primary),
+                ),
+              ],
             ],
           ),
         ],
@@ -431,7 +440,7 @@ class PostCard extends StatelessWidget {
         // Maosh — eʼlonning eng muhim raqami: urgʻu rangida va oʻqish
         // oson boʻlishi uchun uchtalab guruhlangan.
         Text(
-          '${_groupSalary(post.salaryFrom)} – ${_groupSalary(post.salaryTo)} UZS',
+          '${_moneyLabel(post)}: ${_groupSalary(post.salaryFrom)} – ${_groupSalary(post.salaryTo)} UZS',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: _salaryStyle(
@@ -550,9 +559,14 @@ class PostCard extends StatelessWidget {
   /// "6000000" → "6 000 000". Raqam boʻlmasa — oʻzgarishsiz.
   static String _groupSalary(String? value) {
     if (value == null) return 'Noma’lum'.tr;
-    final number = int.tryParse(value.trim());
-    return number == null ? value : _groupDigits(number);
+    return formatSalary(value);
   }
+
+  static String _moneyLabel(dynamic post) =>
+      (post is PostInterface && post.postType == 'SERVICE') ||
+              (post is MePostInterface && post.postType == 'SERVICE')
+          ? 'Narxi'.tr
+          : 'Oylik'.tr;
 
   /// Raqamni uchtalab guruhlaydi: 12345 → 12 345.
   static String _groupDigits(int number) {
@@ -662,7 +676,7 @@ class PostCard extends StatelessWidget {
         const SizedBox(height: _gapL),
         // Maosh — kartaning eng muhim raqami, shuning uchun urgʻu rangida.
         Text(
-          '${post.salaryFrom ?? 'Noma’lum'.tr} - ${post.salaryTo ?? 'Noma’lum'.tr} UZS',
+          '${_moneyLabel(post)}: ${_groupSalary(post.salaryFrom)} – ${_groupSalary(post.salaryTo)} UZS',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: _salaryStyle(theme),
@@ -761,6 +775,11 @@ class PostCard extends StatelessWidget {
                 style: _authorNameStyle(theme),
               ),
             ),
+            if (post.user?.verified == true)
+              Tooltip(
+                message: 'Tasdiqlangan foydalanuvchi'.tr,
+                child: Icon(LucideIcons.badgeCheck, size: 16, color: colors.primary),
+              ),
           ],
         ),
         const SizedBox(height: _footerGap),
@@ -789,21 +808,50 @@ class PostCard extends StatelessWidget {
       // Balandlik shrift bilan birga oʻsadi; katak hisobi ham aynan shu
       // qiymatni ishlatadi.
       height: _editButtonHeight(context),
-      child: TextButton(
-        style: TextButton.styleFrom(
-          backgroundColor: colors.primary.withValues(alpha: 0.12),
-          foregroundColor: colors.primary,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextButton(
+              style: TextButton.styleFrom(
+                backgroundColor: colors.primary.withValues(alpha: 0.12),
+                foregroundColor: colors.primary,
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: () => _editOwnPost(context),
+              child: Text('Tahrirlash'.tr, style: _editLabelStyle),
+            ),
           ),
-        ),
-        onPressed: () {
-          Navigator.of(context).pop();
-          funcController.setBarIndex(1);
-        },
-        child: Text('Tahrirlash'.tr, style: _editLabelStyle),
+          const SizedBox(width: 6),
+          Expanded(
+            child: TextButton(
+              style: TextButton.styleFrom(
+                backgroundColor: colors.onSurface.withValues(alpha: 0.07),
+                foregroundColor: colors.onSurface,
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: () => _togglePostVisibility(context),
+              child: Text(post.isOpen == true ? 'Yopish'.tr : 'Ochish'.tr, style: _editLabelStyle),
+            ),
+          ),
+        ],
       ),
+    );
+  }
+
+  Future<void> _togglePostVisibility(BuildContext context) async {
+    if (post.id == null) return;
+    final next = post.isOpen != true;
+    final saved = await Get.find<ApiController>().updateMyPost(
+      post.id!.toInt(),
+      {'is_open': next},
+    );
+    Get.snackbar(
+      saved ? 'Yangilandi'.tr : 'Xatolik'.tr,
+      saved
+          ? (next ? 'E’lon faol qilindi'.tr : 'E’lon vaqtincha yopildi'.tr)
+          : 'E’lon holatini o‘zgartirib bo‘lmadi'.tr,
     );
   }
 
@@ -821,7 +869,23 @@ class PostCard extends StatelessWidget {
         icon: Icons.delete_outline_rounded,
         color: Theme.of(context).colorScheme.error,
         onPressed: () async {
-          //await apiController.deletePost(post.id!.toInt());
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: Text('E’lonni o‘chirasizmi?'.tr),
+              content: Text('Bu amalni ortga qaytarib bo‘lmaydi.'.tr),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text('Bekor qilish'.tr)),
+                FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text('O‘chirish'.tr)),
+              ],
+            ),
+          );
+          if (confirmed != true || post.id == null) return;
+          final deleted = await apiController.deleteMyPost(post.id!.toInt());
+          Get.snackbar(
+            deleted ? 'Bajarildi'.tr : 'Xatolik'.tr,
+            deleted ? 'E’lon o‘chirildi'.tr : 'E’lonni o‘chirib bo‘lmadi'.tr,
+          );
         },
       );
     }
@@ -851,6 +915,41 @@ class PostCard extends StatelessWidget {
         },
       );
     });
+  }
+
+  Future<void> _editOwnPost(BuildContext context) async {
+    if (post.id == null) return;
+    final title = TextEditingController(text: post.title?.toString() ?? '');
+    final content = TextEditingController(text: post.content?.toString() ?? '');
+    final shouldSave = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('E’lonni tahrirlash'.tr),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: title, decoration: InputDecoration(labelText: 'Sarlavha'.tr)),
+              const SizedBox(height: 12),
+              TextField(controller: content, minLines: 3, maxLines: 6, decoration: InputDecoration(labelText: 'Tavsif'.tr)),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text('Bekor qilish'.tr)),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text('Saqlash'.tr)),
+        ],
+      ),
+    );
+    if (shouldSave == true && title.text.trim().isNotEmpty && content.text.trim().isNotEmpty) {
+      final saved = await Get.find<ApiController>().updateMyPost(
+        post.id!.toInt(),
+        {'title': title.text.trim(), 'content': content.text.trim()},
+      );
+      Get.snackbar(saved ? 'Saqlandi'.tr : 'Xatolik'.tr, saved ? 'E’lon yangilandi'.tr : 'E’lon yangilanmadi'.tr);
+    }
+    title.dispose();
+    content.dispose();
   }
 
   FuncController get funcController => Get.find<FuncController>();

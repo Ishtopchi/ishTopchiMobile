@@ -20,6 +20,7 @@ import '../../../controllers/funcController.dart';
 import '../../../controllers/theme_controller.dart';
 import '../../../core/models/post_model.dart';
 import '../../../core/utils/responsive.dart';
+import '../../../core/utils/salary_format.dart';
 import '../controllers/post_detail_controller.dart';
 
 class PostDetailScreen extends StatefulWidget {
@@ -38,6 +39,7 @@ class _PostDetailScreenState extends State<PostDetailScreen>
   final ThemeController themeController = Get.find<ThemeController>();
   late final PostDetailController controller;
   late final AnimatedMapController mapController;
+  Map<String, dynamic>? serviceSummary;
 
   @override
   void initState() {
@@ -56,6 +58,15 @@ class _PostDetailScreenState extends State<PostDetailScreen>
       controller.setInitialLocation(LatLng(latitude, longitude));
     }
     ApiController().fetchPostById(widget.post.id!.toInt());
+    final providerId = widget.post.serviceProvider?.id;
+    if (widget.post.postType == 'SERVICE' && providerId != null) {
+      apiController
+          .fetchServiceProviderSummary(providerId)
+          .then((value) {
+            if (mounted) setState(() => serviceSummary = value);
+          })
+          .catchError((_) {});
+    }
   }
 
   @override
@@ -641,6 +652,10 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 12),
+                    if (widget.post.postType == 'SERVICE') ...[
+                      _serviceProviderSummary(context),
+                      const SizedBox(height: 12),
+                    ],
                     // 3. Ish turi va bandlik turi — yorliqlar sifatida
                     Wrap(
                       spacing: 8,
@@ -678,7 +693,7 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Ish haqi — eʼlonning eng muhim raqami.
+                          // Maosh yoki xizmat narxi — eʼlonning muhim raqami.
                           Row(
                             children: [
                               Icon(
@@ -689,7 +704,7 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                               const SizedBox(width: 9),
                               Expanded(
                                 child: Text(
-                                  '${widget.post.salaryFrom ?? 'Noma’lum'.tr} - ${widget.post.salaryTo ?? 'Noma’lum'.tr} UZS',
+                                  '${widget.post.postType == 'SERVICE' ? 'Xizmat narxi'.tr : 'Oylik'.tr}: ${formatSalary(widget.post.salaryFrom)} – ${formatSalary(widget.post.salaryTo)} UZS',
                                   style: Theme.of(context).textTheme.titleMedium
                                       ?.copyWith(color: AppColors.primaryColor),
                                 ),
@@ -794,16 +809,26 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                         verticalOffset: 30.0,
                         child: FadeInAnimation(
                           child: AppButton(
-                            label: 'Murojaat qilish'.tr,
+                            label:
+                                widget.post.postType == 'SERVICE'
+                                    ? 'Xizmatga buyurtma berish'.tr
+                                    : 'Murojaat qilish'.tr,
                             leading: const Icon(LucideIcons.send),
                             filled: true,
                             onPressed: () {
                               if (funcController.globalToken.value.isNotEmpty) {
-                                _showApplicationDialog(
-                                  context,
-                                  apiController,
-                                  widget.post.id!,
-                                );
+                                if (widget.post.postType == 'SERVICE') {
+                                  _showServiceOrderDialog(
+                                    context,
+                                    widget.post.id!.toInt(),
+                                  );
+                                } else {
+                                  _showApplicationDialog(
+                                    context,
+                                    apiController,
+                                    widget.post.id!,
+                                  );
+                                }
                               } else {
                                 _showLoginPromptDialog(context);
                               }
@@ -850,12 +875,29 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                           ),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: Text(
-                              '${widget.post.user?.firstName ?? ''} ${widget.post.user?.lastName ?? ''}'
-                                  .trim(),
-                              style: theme.textTheme.titleMedium,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    '${widget.post.user?.firstName ?? ''} ${widget.post.user?.lastName ?? ''}'
+                                        .trim(),
+                                    style: theme.textTheme.titleMedium,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (widget.post.user?.verified == true) ...[
+                                  const SizedBox(width: 5),
+                                  Tooltip(
+                                    message: 'Tasdiqlangan foydalanuvchi'.tr,
+                                    child: Icon(
+                                      LucideIcons.badgeCheck,
+                                      size: 17,
+                                      color: colors.primary,
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
                         ],
@@ -933,10 +975,15 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                                       children: [
                                         TileLayer(
                                           urlTemplate:
-                                              'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-                                          subdomains: const ['a', 'b', 'c'],
+                                              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                                           userAgentPackageName:
                                               'torex.top.ishtopchi',
+                                          tileProvider: NetworkTileProvider(
+                                            headers: const {
+                                              'User-Agent':
+                                                  'IshTopchi/1.1.3 (+https://ishtopchi.uz)',
+                                            },
+                                          ),
                                         ),
                                         Obx(
                                           () => MarkerLayer(
@@ -991,6 +1038,16 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                                                 ),
                                               ),
                                             ],
+                                          ),
+                                        ),
+                                        SimpleAttributionWidget(
+                                          source: const Text(
+                                            'OpenStreetMap contributors',
+                                          ),
+                                          onTap: () => launchUrl(
+                                            Uri.parse(
+                                              'https://www.openstreetmap.org/copyright',
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -1049,6 +1106,149 @@ class _PostDetailScreenState extends State<PostDetailScreen>
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  void _showServiceOrderDialog(BuildContext context, int servicePostId) {
+    final description = TextEditingController();
+    final address = TextEditingController();
+    Get.dialog(
+      _DialogShell(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Xizmatga buyurtma'.tr,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: description,
+              maxLines: 4,
+              maxLength: 1000,
+              decoration: InputDecoration(
+                hintText: 'Qanday xizmat kerakligini yozing'.tr,
+              ),
+            ),
+            TextField(
+              controller: address,
+              maxLength: 255,
+              decoration: InputDecoration(
+                labelText: 'Xizmat manzili (ixtiyoriy)'.tr,
+              ),
+            ),
+            const SizedBox(height: 10),
+            AppButton(
+              label: 'Buyurtma yuborish'.tr,
+              leading: const Icon(LucideIcons.send),
+              filled: true,
+              onPressed: () async {
+                if (description.text.trim().isEmpty) {
+                  Get.snackbar(
+                    'Ma’lumot kerak'.tr,
+                    'Buyurtma tavsifini kiriting'.tr,
+                  );
+                  return;
+                }
+                try {
+                  final success = await apiController.createServiceOrder(
+                    servicePostId,
+                    description.text.trim(),
+                    address: address.text,
+                  );
+                  if (!success) return;
+                  Get.back();
+                  Get.snackbar(
+                    'Buyurtma yuborildi'.tr,
+                    'Mutaxassis javob berganda bildirishnoma olasiz'.tr,
+                  );
+                } catch (e) {
+                  Get.snackbar('Buyurtma yuborilmadi'.tr, e.toString());
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+      barrierDismissible: true,
+    ).then((_) {
+      description.dispose();
+      address.dispose();
+    });
+  }
+
+  Widget _serviceProviderSummary(BuildContext context) {
+    final profile = serviceSummary?['profile'] as Map<String, dynamic>?;
+    final state =
+        '${widget.post.serviceAvailability ?? profile?['availability'] ?? widget.post.serviceProvider?.availability ?? 'INACTIVE'}';
+    final complete = serviceSummary?['completed_services'];
+    final rating = serviceSummary?['average_rating'];
+    final label = switch (state) {
+      'AVAILABLE' => '🟢 Bo‘shman — buyurtma qabul qiladi',
+      'BUSY' => '🟡 Bandman',
+      _ => '⚪ Hozir faol emas',
+    };
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: AppColors.cardColor,
+        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+        border: Border.all(color: AppColors.textColor.withValues(alpha: .08)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: Theme.of(
+              context,
+            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          if ((profile?['specialty'] ??
+                  widget.post.serviceProvider?.specialty) !=
+              null)
+            Text(
+              'Mutaxassislik: ${profile?['specialty'] ?? widget.post.serviceProvider?.specialty}',
+            ),
+          if (profile?['experience_years'] != null)
+            Text('Tajriba: ${profile!['experience_years']} yil'),
+          if (profile?['bio']?.toString().trim().isNotEmpty == true) ...[
+            const SizedBox(height: 4),
+            Text(profile!['bio'].toString()),
+          ],
+          if (complete != null) ...[
+            const SizedBox(height: 5),
+            Text(
+              rating == null
+                  ? '$complete ta xizmat bajarilgan'
+                  : '⭐ $rating · $complete ta yakunlangan xizmat',
+            ),
+          ],
+          if (serviceSummary?['recent_reviews'] is List &&
+              (serviceSummary!['recent_reviews'] as List).isNotEmpty) ...[
+            const Divider(height: 20),
+            Text(
+              'Oxirgi sharhlar'.tr,
+              style: Theme.of(
+                context,
+              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            for (final review in (serviceSummary!['recent_reviews'] as List)
+                .take(3))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 5),
+                child: Text(
+                  '${review['rating'] == null ? '' : '⭐ ${review['rating']}  '}${review['comment']?.toString().trim().isNotEmpty == true ? review['comment'] : 'Izoh qoldirilmagan'.tr}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+        ],
       ),
     );
   }

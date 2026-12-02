@@ -4,10 +4,11 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../common/widgets/glass_tab_bar.dart';
 import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
-import '../../../controllers/theme_controller.dart';
+import '../../favorites/views/favorites_screen.dart';
 import '../../ad_posting/views/ad_posting_screen.dart';
+import '../../profile/views/my_profile_screen.dart';
 import '../../messages/views/messages_screen.dart';
-import '../../profile/views/profile_screen.dart';
+import '../../messages/controllers/messages_controller.dart';
 import 'main_content.dart';
 
 /// Ilovaning karkasi: yuqori panel, boʻlimlar va pastki navigatsiya.
@@ -24,34 +25,27 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
-  /// Pastki paneldagi boʻlimlar — avvalgidek toʻrtta, oʻsha tartibda.
+  /// Asosiy navigatsiya: Asosiy, Saqlanganlar, e’lon qo‘shish, Chatlar, profil.
   static const List<GlassTab> _tabs = [
     GlassTab(LucideIcons.house, LucideIcons.house500, 'Asosiy'),
-    GlassTab(
-      LucideIcons.circlePlus,
-      LucideIcons.circlePlus500,
-      'E’lon qo‘shish',
-    ),
-    GlassTab(
-      LucideIcons.messageCircle,
-      LucideIcons.messageCircle500,
-      'Xabarlar',
-    ),
+    GlassTab(LucideIcons.heart, LucideIcons.heart, 'Saqlanganlar'),
+    GlassTab(LucideIcons.plus, LucideIcons.plus, 'E’lon qo‘shish'),
+    GlassTab(LucideIcons.messageCircle, LucideIcons.messageCircle, 'Chatlar'),
     GlassTab(LucideIcons.user, LucideIcons.user500, 'Profil'),
   ];
 
   final FuncController funcController = Get.find<FuncController>();
   final ApiController apiController = Get.find<ApiController>();
-  final ThemeController themeController = Get.find<ThemeController>();
 
   /// Boʻlimlar bir marta quriladi: ilgari ular har bir qayta qurishda
   /// yangidan yaratilardi va `IndexedStack` ularni qaytadan qurishga
   /// majbur boʻlardi.
   late final List<Widget> _pages = [
     const MainContent(),
+    const FavoritesScreen(embedded: true),
     const AdPostingScreen(),
-    MessagesScreen(),
-    ProfileScreen(),
+    MessagesScreen(key: const ValueKey('messages-tab')),
+    const MyProfileScreen(embedded: true),
   ];
 
   /// Bir marta ochilgan boʻlimlar.
@@ -70,8 +64,11 @@ class _MainScreenState extends State<MainScreen> {
 
     // Foydalanuvchi ma'lumotlarini yuklash. Ilgari bu `build` ichida
     // edi — har bir qayta qurishda tarmoqqa soʻrov ketardi.
-    if (funcController.globalToken.value.isNotEmpty) {
+    final token = funcController.getToken();
+    if (token != null && token.isNotEmpty) {
       apiController.getMe();
+    } else {
+      apiController.fetchPosts(search: funcController.searchQuery.value);
     }
   }
 
@@ -85,30 +82,66 @@ class _MainScreenState extends State<MainScreen> {
       extendBody: true,
       appBar: AppBar(
         titleSpacing: 12,
-        title: _Wordmark(onTap: () => funcController.setBarIndex(0)),
+        title: Obx(
+          () =>
+              funcController.barIndex.value == 4
+                  ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Orqaga'.tr,
+                        onPressed: () => funcController.setBarIndex(0),
+                        icon: const Icon(LucideIcons.arrowLeft),
+                      ),
+                      Flexible(
+                        child: Text(
+                          'Mening profilim'.tr,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  )
+                  : funcController.barIndex.value == 1
+                  ? Text('Saqlanganlar'.tr)
+                  : funcController.barIndex.value == 2
+                  ? Text('E’lon berish'.tr)
+                  : funcController.barIndex.value == 3
+                  ? Text('Chatlar'.tr)
+                  : _Wordmark(onTap: () => funcController.setBarIndex(0)),
+        ),
         actions: [
-          // Mavzu almashtirish faqat profil boʻlimida koʻrinadi —
-          // avvalgidek.
+          Obx(() {
+            final barIndex = funcController.barIndex.value;
+            final showBell = barIndex == 0 || barIndex == 4;
+            final showRefresh = barIndex == 1 || barIndex == 3;
+            if (!showBell && !showRefresh) return const SizedBox.shrink();
+            return IconButton(
+              icon: Icon(showBell ? LucideIcons.bell : LucideIcons.refreshCw),
+              tooltip: showBell ? 'Bildirishnomalar'.tr : 'Xabarlarni yangilash'.tr,
+              onPressed: () {
+                if (showBell) {
+                  Get.toNamed('/notifications');
+                } else {
+                  if (barIndex == 3) {
+                    Get.find<MessagesController>().fetchMessages();
+                  } else if (barIndex == 1) {
+                    Get.find<ApiController>().fetchWishlist();
+                  }
+                }
+              },
+            );
+          }),
           Obx(
             () =>
-                funcController.barIndex.value == 3
+                funcController.barIndex.value == 4
                     ? IconButton(
-                      icon: Icon(
-                        themeController.isDarkMode.value
-                            ? LucideIcons.sun
-                            : LucideIcons.moon,
-                      ),
-                      onPressed: () => themeController.toggleTheme(),
-                      tooltip:
-                          themeController.isDarkMode.value
-                              ? 'Yorqin mavzu'
-                              : 'Tungi mavzu',
+                      icon: const Icon(LucideIcons.settings),
+                      tooltip: 'Sozlamalar'.tr,
+                      onPressed: () => Get.toNamed('/settings'),
                     )
                     : const SizedBox.shrink(),
-          ),
-          IconButton(
-            icon: const Icon(LucideIcons.heart),
-            onPressed: () => Get.toNamed('/favorites'),
           ),
           const SizedBox(width: 4),
         ],

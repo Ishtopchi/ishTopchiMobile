@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
@@ -32,6 +31,8 @@ class EditProfileScreenState extends State<EditProfileScreen> {
 
   final _formKey = GlobalKey<FormState>();
   final ImagePicker _picker = ImagePicker();
+  String? _saveError;
+  bool _requiresLogin = false;
 
   @override
   void initState() {
@@ -43,11 +44,12 @@ class EditProfileScreenState extends State<EditProfileScreen> {
       birthDateController.text = user.birthDate?.split('T')[0] ?? '';
       profileController.selectedGender.value =
           user.gender == 'MALE' ? '1' : '2';
-      if (user.district != null && user.district!.region != null) {
-        profileController.selectedRegionId.value =
-            user.district!.region!.id.toString();
+      final regionId = user.district?.region?.id;
+      if (user.district != null && regionId != null) {
+        profileController.selectedRegionId.value = regionId.toString();
         profileController.selectedDistrictId.value =
             user.district!.id.toString();
+        profileController.loadDistricts(regionId, preserveSelection: true);
       }
     }
   }
@@ -74,15 +76,25 @@ class EditProfileScreenState extends State<EditProfileScreen> {
   Future<void> _pickImage() async {
     final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
     if (image != null) {
-      profileController.selectedImage.value = File(image.path);
+      profileController.selectedImage.value = image;
       ShowToast.show('Muvaffaqiyatli'.tr, 'Surat tanlandi'.tr, 1, 1);
     }
   }
 
   Future<void> _saveProfile() async {
-    final token = funcController.getToken();
-    if (token == null) {
-      ShowToast.show('Xatolik'.tr, 'Tizimga kirish talab qilinadi'.tr, 2, 1);
+    setState(() {
+      _saveError = null;
+      _requiresLogin = false;
+    });
+    final token = funcController.getToken()?.trim() ?? '';
+    final userId = funcController.userMe.value.data?.id;
+    if (token.isEmpty || userId == null || userId <= 0) {
+      await funcController.deleteToken();
+      setState(() {
+        _saveError =
+            'Kirish sessiyasi topilmadi. Qayta kirib, profilni saqlang.';
+        _requiresLogin = true;
+      });
       return;
     }
     if (_formKey.currentState!.validate()) {
@@ -102,7 +114,7 @@ class EditProfileScreenState extends State<EditProfileScreen> {
       }
       try {
         profileController.isUpdatingProfile.value = true;
-        final success = await apiController.updateProfile(
+        final saveError = await apiController.updateProfile(
           firstName: firstNameController.text,
           lastName: lastNameController.text,
           districtId: int.parse(profileController.selectedDistrictId.value),
@@ -111,7 +123,7 @@ class EditProfileScreenState extends State<EditProfileScreen> {
               profileController.selectedGender.value == '1' ? 'MALE' : 'FEMALE',
           image: profileController.selectedImage.value,
         );
-        if (success) {
+        if (saveError == null) {
           await profileController.loadUser();
           if (!mounted) return;
           Navigator.of(context).pop();
@@ -122,15 +134,18 @@ class EditProfileScreenState extends State<EditProfileScreen> {
             1,
           );
         } else {
-          ShowToast.show(
-            'Xatolik'.tr,
-            'Profilni yangilashda muammo yuz berdi'.tr,
-            2,
-            1,
-          );
+          setState(() {
+            _saveError = saveError;
+            _requiresLogin = saveError.toLowerCase().contains('qayta kir');
+          });
+          ShowToast.show('Xatolik'.tr, saveError, 2, 1);
         }
       } catch (e) {
         debugPrint('saveProfile xatolik: $e');
+        setState(() {
+          _saveError =
+              'Profilni saqlab bo‘lmadi. Internet va sessiyani tekshiring.';
+        });
         ShowToast.show(
           'Xatolik'.tr,
           'Profil yangilashda xato yuz berdi'.tr,
@@ -250,12 +265,8 @@ class EditProfileScreenState extends State<EditProfileScreen> {
                         profileController.regions.isEmpty &&
                         !profileController.isLoadingRegions.value,
                     onChanged: (newValue) {
-                      if (newValue != null &&
-                          newValue !=
-                              profileController.selectedRegionId.value) {
-                        profileController.selectedRegionId.value = newValue;
-                        profileController.districts.clear();
-                        profileController.selectedDistrictId.value = '0';
+                      if (newValue != null) {
+                        profileController.selectRegion(newValue);
                       }
                     },
                   ),
@@ -266,6 +277,9 @@ class EditProfileScreenState extends State<EditProfileScreen> {
                 delay: const Duration(milliseconds: 260),
                 child: Obx(
                   () => AppSelectField(
+                    key: ValueKey(
+                      'profile-district-${profileController.selectedRegionId.value}',
+                    ),
                     items: profileController.districts,
                     value: profileController.selectedDistrictId.value,
                     label: 'Tuman'.tr,
@@ -298,6 +312,22 @@ class EditProfileScreenState extends State<EditProfileScreen> {
                   ),
                 ),
               ),
+              if (_saveError != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _saveError!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+                if (_requiresLogin)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () => Get.offAllNamed('/login'),
+                      icon: const Icon(Icons.login),
+                      label: const Text('Qayta kirish'),
+                    ),
+                  ),
+              ],
             ],
           ),
         ),

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -59,7 +60,9 @@ class PostDetailController extends GetxController {
           5,
           1,
         );
-        await openAppSettings();
+        if (newStatus.isPermanentlyDenied) {
+          await openAppSettings();
+        }
         return false;
       }
     }
@@ -108,9 +111,7 @@ class PostDetailController extends GetxController {
         desiredAccuracy: LocationAccuracy.high,
         timeLimit: const Duration(seconds: 10),
       );
-      print(
-        'Current location obtained: ${position.latitude}, ${position.longitude}',
-      );
+      debugPrint('Current map location obtained.');
       final newLocation = LatLng(position.latitude, position.longitude);
       currentLocation.value = newLocation;
       try {
@@ -122,9 +123,7 @@ class PostDetailController extends GetxController {
         }
 
         onMove(newLocation, targetZoom);
-        print(
-          'Xarita yangilandi (joriy joylashuv): $newLocation, Zoom: $targetZoom',
-        );
+        debugPrint('Map centered on current location.');
       } catch (e) {
         print('Xarita harakatlantirishda xato: $e');
         ShowToast.show('Xato', 'Xarita yangilashda xato: $e', 3, 1);

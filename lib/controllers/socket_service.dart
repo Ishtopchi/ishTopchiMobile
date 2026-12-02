@@ -45,7 +45,6 @@ class SocketService {
 
     // === Server eventlari (NestJS Gateway) ===
     _socket!.on('newMessage', (data) {
-      print('Serverdan xabar: $data');
       final json = _asJson(data);
       for (final cb in _onNewMessage) {
         cb(json);
@@ -53,25 +52,21 @@ class SocketService {
     });
 
     _socket!.on('messageStatus', (data) {
-      print('Serverdan status: $data');
       final json = _asJson(data);
       for (final cb in _onMessageStatus) cb(json);
     });
 
     _socket!.on('userOnline', (data) {
-      print('Serverdan online: $data');
       final json = _asJson(data);
       for (final cb in _onUserOnline) cb(json);
     });
 
     _socket!.on('userOffline', (data) {
-      print('Serverdan offline: $data');
       final json = _asJson(data);
       for (final cb in _onUserOffline) cb(json);
     });
 
     _socket!.on('userPresence', (data) {
-      print('Serverdan presence: $data');
       final json = _asJson(data);
       for (final cb in _onUserPresence) cb(json);
     });

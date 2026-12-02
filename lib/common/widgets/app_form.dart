@@ -4,11 +4,12 @@
 // iborat — avatar tanlash, viloyat/tuman tanlash va jins tanlash. Ular
 // ikkala ekranda nusxalangan edi; endi shu yerda.
 
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// Profil surati tanlash.
@@ -26,7 +27,7 @@ class AppAvatarPicker extends StatelessWidget {
   });
 
   /// Tanlangan mahalliy fayl — u boʻlsa birinchi oʻrinda koʻrsatiladi.
-  final File? file;
+  final XFile? file;
 
   /// Serverdagi surat manzili.
   final String? networkUrl;
@@ -40,7 +41,15 @@ class AppAvatarPicker extends StatelessWidget {
 
     Widget content;
     if (file != null) {
-      content = Image.file(file!, fit: BoxFit.cover);
+      content = FutureBuilder<Uint8List>(
+        future: file!.readAsBytes(),
+        builder: (context, snapshot) {
+          if (snapshot.hasData) {
+            return Image.memory(snapshot.data!, fit: BoxFit.cover);
+          }
+          return _placeholder(colors);
+        },
+      );
     } else if (networkUrl != null) {
       content = Image.network(
         networkUrl!,

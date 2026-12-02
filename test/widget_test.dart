@@ -1,30 +1,47 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:ishtopchi/config/routes/app_routes.dart';
+import 'package:ishtopchi/controllers/funcController.dart';
+import 'package:ishtopchi/modules/splash/splash_screen.dart';
 
-import 'package:ishtopchi/main.dart';
+class _GuestSession extends FuncController {
+  @override
+  void onInit() {}
+
+  @override
+  Future<void> checkAndHandleDevice() async {}
+
+  @override
+  String? getToken() => null;
+
+  @override
+  void logFcmToken() {}
+}
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(MyApp());
+  tearDown(Get.reset);
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  testWidgets('Ochilish ekranidan asosiy sahifaga o‘tadi', (tester) async {
+    Get.put<FuncController>(_GuestSession());
+    await tester.pumpWidget(
+      GetMaterialApp(
+        initialRoute: AppRoutes.splash,
+        getPages: [
+          GetPage(name: AppRoutes.splash, page: () => const SplashScreen()),
+          GetPage(
+            name: AppRoutes.main,
+            page: () => const Scaffold(body: Text('Asosiy')),
+          ),
+        ],
+      ),
+    );
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    expect(find.text('Ishtopchi'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('Asosiy'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -38,6 +38,7 @@ class ResumesData {
   String? createdAt;
   String? updatedAt;
   String? fileUrl;
+  bool isPublic;
 
   ResumesData({
     this.id,
@@ -49,9 +50,13 @@ class ResumesData {
     this.createdAt,
     this.updatedAt,
     this.fileUrl,
+    this.isPublic = false,
   });
 
-  ResumesData.fromJson(Map<String, dynamic> json) {
+  ResumesData.fromJson(Map<String, dynamic> json)
+    : isPublic =
+          json['is_public'] == true ||
+          '${json['is_public']}'.toLowerCase() == 'true' {
     id = json['id'];
     title = json['title'];
     content = json['content'];
@@ -90,6 +95,7 @@ class ResumesData {
     data['created_at'] = createdAt;
     data['updated_at'] = updatedAt;
     data['file_url'] = fileUrl;
+    data['is_public'] = isPublic;
     return data;
   }
 }

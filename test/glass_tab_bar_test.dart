@@ -282,9 +282,7 @@ void main() {
       onSelect: (_) {},
     );
 
-    // 5 ta oʻtish + 1 ta asos + kapsulaning oʻzi. Avval 12 ta edi va
-    // orqa fon ikki marta oʻqilardi.
-    expect(find.byType(BackdropFilter), findsNWidgets(7));
+    expect(find.byType(BackdropFilter), findsOneWidget);
     expect(find.byType(BackdropGroup), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

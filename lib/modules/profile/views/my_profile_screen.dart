@@ -1,6 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../common/widgets/app_ui.dart';
@@ -9,11 +8,18 @@ import '../../../config/theme/app_theme.dart';
 import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
 import '../../../core/models/user_me.dart';
+import '../../../core/services/show_toast.dart';
 import 'edit_profile_screen.dart';
+import 'privacy_screen.dart';
+import 'my_resumes_screen.dart';
+import 'service_provider_screen.dart';
 
 /// Foydalanuvchining oʻz profili: statistika va maʼlumotlar.
 class MyProfileScreen extends StatefulWidget {
-  const MyProfileScreen({super.key});
+  const MyProfileScreen({super.key, this.embedded = false});
+
+  /// Profil tabining ichida ochilganda asosiy navigatsiyani saqlaydi.
+  final bool embedded;
 
   @override
   MyProfileScreenState createState() => MyProfileScreenState();
@@ -28,45 +34,50 @@ class MyProfileScreenState extends State<MyProfileScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       apiController.fetchUserStats();
+      apiController.fetchWishlist();
     });
   }
 
-  String _getProfileUrl(String? url) {
-    const base = 'https://ishtopchi.uz';
-    if (url == null || url.trim().isEmpty) {
-      return 'https://help.tithe.ly/hc/article_attachments/18804144460951';
+  String? _getProfileUrl(String? url) {
+    if (url == null || url.trim().isEmpty) return null;
+    final value = url.trim();
+    const apiBaseUrl = String.fromEnvironment(
+      'ISHTOPCHI_API_BASE_URL',
+      defaultValue: 'https://ishtopchi.uz/api',
+    );
+    final apiUri = Uri.tryParse(apiBaseUrl);
+    final apiOrigin =
+        apiUri == null
+            ? 'https://ishtopchi.uz'
+            : apiUri.replace(path: '').toString();
+    final parsed = Uri.tryParse(value);
+    if (parsed != null && parsed.hasScheme && parsed.scheme != 'file') {
+      if ((parsed.host == 'localhost' || parsed.host == '127.0.0.1') &&
+          apiUri != null &&
+          apiUri.host.isNotEmpty) {
+        return parsed
+            .replace(
+              scheme: apiUri.scheme,
+              host: apiUri.host,
+              port: apiUri.hasPort ? apiUri.port : null,
+            )
+            .toString();
+      }
+      return value;
     }
-    url = url.trim();
-    return url.startsWith('http')
-        ? url
-        : '$base/${url.replaceAll(RegExp(r'^(file://)?/+'), '')}';
+    final path = value.replaceFirst(RegExp(r'^(file://)?/+'), '');
+    return '$apiOrigin/$path';
   }
 
-  String _getAuthMethod(UserMe? user) {
-    if (user?.data?.authProviders?.isNotEmpty ?? false) {
-      final provider = user!.data!.authProviders!.first.providerType;
-      if (provider == 'GOOGLE') {
-        return 'Google orqali kirilgan'.tr;
-      } else if (provider == 'PHONE_NUMBER') {
-        return 'Telefon raqami orqali kirilgan'.tr;
-      }
+  bool _phoneAlreadyShownAsAuthInfo(UserMe? user) {
+    final phone = _phoneNumber(user);
+    final authInfo = _getAuthInfo(user);
+    if (phone == 'Kiritilmagan'.tr || authInfo == 'Ma’lumot yo‘q'.tr) {
+      return false;
     }
-    return 'Ma’lumot yo‘q'.tr;
-  }
-
-  IconData _getAuthIcon(UserMe? user) {
-    if (user?.data?.authProviders?.isNotEmpty ?? false) {
-      final provider = user!.data!.authProviders!.first.providerType;
-      if (provider == 'GOOGLE') {
-        // Lucide brend belgilarini olib tashlagan (`LucideIcons.chrome`
-        // yoʻq). FontAwesome'dagi haqiqiy Google belgisi ishlatiladi;
-        // `.data` — uning ichidagi oddiy [IconData].
-        return FontAwesomeIcons.google.data;
-      } else if (provider == 'PHONE_NUMBER') {
-        return LucideIcons.phone;
-      }
-    }
-    return LucideIcons.info;
+    final phoneDigits = phone.replaceAll(RegExp(r'\D'), '');
+    final authDigits = authInfo.replaceAll(RegExp(r'\D'), '');
+    return phoneDigits.length >= 9 && phoneDigits == authDigits;
   }
 
   String _getAuthInfo(UserMe? user) {
@@ -77,55 +88,120 @@ class MyProfileScreenState extends State<MyProfileScreen> {
     return 'Ma’lumot yo‘q'.tr;
   }
 
+  int _profileCompletion(UserMe? user) {
+    final data = user?.data;
+    if (data == null) return 0;
+    final fields = [
+      data.firstName,
+      data.lastName,
+      data.birthDate,
+      data.gender,
+      data.district,
+      data.profilePicture,
+    ];
+    final filled =
+        fields.where((value) {
+          if (value == null) return false;
+          return value is! String || value.trim().isNotEmpty;
+        }).length;
+    return (filled * 100 / fields.length).round();
+  }
+
+  String _phoneNumber(UserMe? user) {
+    for (final provider in user?.data?.authProviders ?? const []) {
+      if (provider.providerType == 'PHONE_NUMBER') {
+        return provider.providersUserId ?? provider.email ?? 'Kiritilmagan'.tr;
+      }
+    }
+    return 'Kiritilmagan'.tr;
+  }
+
+  String _emailAddress(UserMe? user) {
+    final contactEmail = user?.data?.contactEmail?.trim();
+    if (contactEmail != null && contactEmail.isNotEmpty) return contactEmail;
+    for (final provider in user?.data?.authProviders ?? const []) {
+      final email = provider.email;
+      if (email != null && email.isNotEmpty) return email;
+    }
+    return 'Kiritilmagan'.tr;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Obx(() {
       final user = funcController.userMe.value;
 
+      final content = ListView(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          widget.embedded ? 110 + MediaQuery.paddingOf(context).bottom : 28,
+        ),
+        children: [
+          AppReveal(child: _buildHeader(user)),
+          const SizedBox(height: 12),
+          AppReveal(delay: AppReveal.step(1), child: _buildCompletion(user)),
+          const SizedBox(height: 18),
+          AppSectionLabel(text: 'Tezkor statistika'.tr),
+          AppReveal(delay: AppReveal.step(1), child: _buildStats(user)),
+          const SizedBox(height: 14),
+          AppSectionLabel(text: 'Mening rezyumelarim'.tr),
+          AppTile(
+            icon: LucideIcons.fileText,
+            title: 'Rezyumelarim'.tr,
+            subtitle: 'Rezyumelarni yaratish va boshqarish'.tr,
+            trailing: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+              decoration: BoxDecoration(
+                color: Theme.of(
+                  context,
+                ).colorScheme.primary.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                '${user?.data?.resumes?.length ?? 0}/5',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.primary,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+            onTap: () => Get.to(() => const MyResumesScreen()),
+          ),
+          const SizedBox(height: 10),
+          AppSectionLabel(text: 'Mening faoliyatim'.tr),
+          AppTile(
+            icon: LucideIcons.wrench,
+            title: 'Xizmat profilim va buyurtmalar'.tr,
+            subtitle:
+                'Xizmatlaringiz, holatingiz va buyurtmalarni boshqaring'.tr,
+            onTap: () => Get.to(() => const ServiceProviderScreen()),
+          ),
+          const SizedBox(height: 10),
+          AppSectionLabel(text: 'Tezkor funksiyalar'.tr),
+          _buildQuickAccess(user),
+          const SizedBox(height: 10),
+        ],
+      );
+
+      if (widget.embedded) return content;
       return AppScreen(
         title: 'Mening Profilim'.tr,
         actions: [
-          TextButton.icon(
-            onPressed: () => Get.to(() => const EditProfileScreen()),
-            icon: const Icon(LucideIcons.pencil, size: 16),
-            label: Text('Tahrirlash'.tr),
+          IconButton(
+            tooltip: 'Bildirishnomalar'.tr,
+            onPressed: () => Get.toNamed('/notifications'),
+            icon: const Icon(LucideIcons.bell),
           ),
-          const SizedBox(width: 6),
+          IconButton(
+            tooltip: 'Sozlamalar'.tr,
+            onPressed: () => Get.toNamed('/settings'),
+            icon: const Icon(LucideIcons.settings),
+          ),
         ],
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-          children: [
-            AppReveal(child: _buildHeader(user)),
-            const SizedBox(height: 22),
-            AppSectionLabel(text: 'Statistika'.tr),
-            AppReveal(delay: AppReveal.step(1), child: _buildStats(user)),
-            const SizedBox(height: 14),
-            AppSectionLabel(text: 'Kirish ma’lumotlari'.tr),
-            AppReveal(
-              delay: AppReveal.step(2),
-              child: AppTile(
-                icon: _getAuthIcon(user),
-                title: _getAuthMethod(user),
-                subtitle: _getAuthInfo(user),
-                onTap: () => _showAuthDialog(user),
-              ),
-            ),
-            const SizedBox(height: 10),
-            AppSectionLabel(text: 'Shaxsiy ma’lumotlar'.tr),
-            ..._buildPersonalInfo(user),
-            const SizedBox(height: 10),
-            AppSectionLabel(text: 'Hisobni boshqarish'.tr),
-            AppReveal(
-              delay: AppReveal.step(10),
-              child: AppTile(
-                icon: LucideIcons.trash2,
-                title: 'Hisobni o‘chirish'.tr,
-                danger: true,
-                onTap: _deleteAccount,
-              ),
-            ),
-          ],
-        ),
+        child: content,
       );
     });
   }
@@ -134,79 +210,182 @@ class MyProfileScreenState extends State<MyProfileScreen> {
   Widget _buildHeader(UserMe? user) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final imageUrl = _getProfileUrl(user?.data?.profilePicture);
+    final data = user?.data;
+    final fullName = [
+      data?.firstName,
+      data?.lastName,
+    ].where((part) => part != null && part.trim().isNotEmpty).join(' ');
+    final imageUrl = _getProfileUrl(data?.profilePicture);
+    final joined = data?.createdAt?.split('T').first;
+    final location =
+        data?.district == null
+            ? 'Manzil kiritilmagan'.tr
+            : '${data!.district!.name}, ${data.district!.region?.name ?? ''}';
 
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: theme.cardTheme.color ?? colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-        border: Border.all(
-          color: colors.onSurface.withValues(alpha: 0.08),
-          width: 1,
+        gradient: LinearGradient(
+          colors: [
+            colors.primary,
+            Color.lerp(colors.primary, Colors.black, .24)!,
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
+        borderRadius: BorderRadius.circular(AppTheme.radiusCard + 4),
+        border: Border.all(color: colors.onPrimary.withValues(alpha: .16)),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          GestureDetector(
-            onTap: () => Get.to(FullScreenImage(url: imageUrl)),
-            child: Hero(
-              tag: 'profile-image',
-              child: Container(
-                width: 96,
-                height: 96,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: colors.primary.withValues(alpha: 0.25),
-                    width: 2,
+          Row(
+            children: [
+              GestureDetector(
+                onTap:
+                    imageUrl == null
+                        ? null
+                        : () => Get.to(FullScreenImage(url: imageUrl)),
+                child: Hero(
+                  tag: 'profile-image',
+                  child: Container(
+                    width: 72,
+                    height: 72,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: colors.primary.withValues(alpha: .4),
+                        // Avatar ring stays visible on the blue profile card.
+                        width: 2,
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child:
+                        imageUrl == null
+                            ? Container(
+                              color: colors.onPrimary.withValues(alpha: .14),
+                              alignment: Alignment.center,
+                              child: Text(
+                                fullName.isEmpty
+                                    ? '?'
+                                    : fullName.substring(0, 1).toUpperCase(),
+                                style: theme.textTheme.headlineSmall?.copyWith(
+                                  color: colors.onPrimary,
+                                ),
+                              ),
+                            )
+                            : Image.network(
+                              imageUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder:
+                                  (context, _, _) => Container(
+                                    color: colors.primary.withValues(
+                                      alpha: .14,
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      fullName.isEmpty
+                                          ? '?'
+                                          : fullName
+                                              .substring(0, 1)
+                                              .toUpperCase(),
+                                      style: theme.textTheme.headlineSmall
+                                          ?.copyWith(color: colors.onPrimary),
+                                    ),
+                                  ),
+                            ),
                   ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: CachedNetworkImage(
-                  imageUrl: imageUrl,
-                  fit: BoxFit.cover,
-                  errorWidget:
-                      (context, _, _) => Icon(
-                        LucideIcons.user,
-                        size: 36,
-                        color: colors.onSurface.withValues(alpha: 0.45),
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      fullName.isEmpty ? 'Ism yo‘q'.tr : fullName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: colors.onPrimary,
                       ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _getAuthInfo(user),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onPrimary.withValues(alpha: .88),
+                      ),
+                    ),
+                    if (!_phoneAlreadyShownAsAuthInfo(user)) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        _phoneNumber(user),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onPrimary.withValues(alpha: .82),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: () => Get.to(() => const EditProfileScreen()),
+                      icon: const Icon(LucideIcons.pencil, size: 14),
+                      label: Text('Tahrirlash'.tr),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: colors.onPrimary,
+                        side: BorderSide(
+                          color: colors.onPrimary.withValues(alpha: .45),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
+            ],
           ),
           const SizedBox(height: 14),
-          Text(
-            user?.data?.firstName != null
-                ? '${user!.data!.firstName} ${user.data!.lastName ?? ''}'
-                : user?.data?.lastName ?? 'Ism yo‘q'.tr,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 5),
-          Text(
-            _getAuthInfo(user),
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontSize: 13,
-              color: colors.onSurface.withValues(alpha: 0.6),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-            decoration: BoxDecoration(
-              color: colors.onSurface.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              '${'ID'.tr}: ${user?.data?.id.toString() ?? 'Kiritilmagan'.tr}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: 11.5,
-                color: colors.onSurface.withValues(alpha: 0.6),
+          Divider(height: 1, color: colors.onPrimary.withValues(alpha: .18)),
+          const SizedBox(height: 11),
+          Row(
+            children: [
+              Icon(LucideIcons.mapPin, size: 16, color: colors.onPrimary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  location,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onPrimary.withValues(alpha: .9),
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 12),
+              Icon(LucideIcons.calendarDays, size: 16, color: colors.onPrimary),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  joined == null
+                      ? 'Sana kiritilmagan'.tr
+                      : '${'A’zo bo‘lgan sana'.tr}: $joined',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onPrimary.withValues(alpha: .9),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -216,50 +395,132 @@ class MyProfileScreenState extends State<MyProfileScreen> {
   /// Uchta koʻrsatkich.
   Widget _buildStats(UserMe? user) {
     return Obx(() {
-      if (funcController.meStats.value.data == null) {
-        return Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Text(
-              'Ma’lumotlar mavjud emas'.tr,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(
-                  context,
-                ).colorScheme.onSurface.withValues(alpha: 0.6),
-              ),
-            ),
-          ),
-        );
-      }
-
+      final items = [
+        (
+          LucideIcons.briefcaseBusiness,
+          'E’lonlar'.tr,
+          funcController.meStats.value.data?.postcount ?? '—',
+        ),
+        (
+          LucideIcons.heart,
+          'Saqlanganlar'.tr,
+          funcController.wishList.length.toString(),
+        ),
+        (
+          LucideIcons.fileText,
+          'Rezyumelar'.tr,
+          (user?.data?.resumes?.length ?? 0).toString(),
+        ),
+        (
+          LucideIcons.eye,
+          'Ko‘rishlar'.tr,
+          funcController.meStats.value.data?.totalViews ?? '—',
+        ),
+      ];
       return Row(
         children: [
-          Expanded(
-            child: _StatCard(
-              icon: LucideIcons.squareLibrary,
-              title: 'Postlar'.tr,
-              value: funcController.meStats.value.data?.postcount ?? '0',
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(width: 7),
+            Expanded(
+              child: _StatCard(
+                icon: items[i].$1,
+                title: items[i].$2,
+                value: items[i].$3,
+              ),
             ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: _StatCard(
-              icon: LucideIcons.eye,
-              title: 'Ko‘rishlar'.tr,
-              value: funcController.meStats.value.data?.totalViews ?? '0',
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: _StatCard(
-              icon: LucideIcons.fileText,
-              title: 'Rezyumelar'.tr,
-              value: (user?.data?.resumes?.length ?? 0).toString(),
-            ),
-          ),
+          ],
         ],
       );
     });
+  }
+
+  Widget _buildCompletion(UserMe? user) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final completion = _profileCompletion(user);
+    return Material(
+      color: theme.cardTheme.color ?? colors.surfaceContainer,
+      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+      child: InkWell(
+        onTap: () => Get.to(() => const EditProfileScreen()),
+        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Profil to‘liqligi'.tr,
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
+                  Text(
+                    '$completion%',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: colors.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: () => Get.to(() => const EditProfileScreen()),
+                    child: Text(
+                      (completion >= 100 ? 'Tahrirlash' : 'To‘ldirish').tr,
+                    ),
+                  ),
+                ],
+              ),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(99),
+                child: LinearProgressIndicator(
+                  value: completion / 100,
+                  minHeight: 7,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQuickAccess(UserMe? user) {
+    return Column(
+      children: [
+        AppReveal(
+          delay: AppReveal.step(3),
+          child: AppTile(
+            icon: LucideIcons.phone,
+            title: 'Telefon raqam'.tr,
+            subtitle: _phoneNumber(user),
+            onTap:
+                () =>
+                    _showContactDialog('Telefon raqam'.tr, _phoneNumber(user)),
+          ),
+        ),
+        AppReveal(
+          delay: AppReveal.step(4),
+          child: AppTile(
+            icon: LucideIcons.mail,
+            title: 'Email manzil'.tr,
+            subtitle: _emailAddress(user),
+            onTap: () => _editContactEmail(user),
+          ),
+        ),
+        AppReveal(
+          delay: AppReveal.step(5),
+          child: AppTile(
+            icon: LucideIcons.lockKeyhole,
+            title: 'Xavfsizlik va Maxfiylik'.tr,
+            subtitle: 'Hisobingizni himoyalash'.tr,
+            onTap: () => Get.to(() => PrivacyScreen()),
+          ),
+        ),
+      ],
+    );
   }
 
   List<Widget> _buildPersonalInfo(UserMe? user) {
@@ -320,63 +581,105 @@ class MyProfileScreenState extends State<MyProfileScreen> {
     ];
   }
 
-  void _showAuthDialog(UserMe? user) {
-    final theme = Theme.of(context);
-
-    Get.dialog(
-      Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 28),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 22, 20, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Kirish ma’lumotlari'.tr, style: theme.textTheme.titleLarge),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Icon(
-                    _getAuthIcon(user),
-                    size: 19,
-                    color: theme.colorScheme.primary,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _getAuthMethod(user),
-                          style: theme.textTheme.titleSmall,
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          _getAuthInfo(user),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurface.withValues(
-                              alpha: 0.6,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => Get.back(),
-                  child: Text('Yopish'.tr),
-                ),
+  void _showContactDialog(String title, String value) {
+    showDialog<void>(
+      context: context,
+      builder:
+          (dialogContext) => AlertDialog(
+            title: Text(title),
+            content: SelectableText(value),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: Text('Yopish'.tr),
               ),
             ],
           ),
-        ),
+    );
+  }
+
+  Future<void> _editContactEmail(UserMe? user) async {
+    final currentContact = user?.data?.contactEmail?.trim();
+    final displayedEmail = _emailAddress(user);
+    final controller = TextEditingController(
+      text:
+          currentContact?.isNotEmpty ?? false
+              ? currentContact!
+              : displayedEmail == 'Kiritilmagan'.tr
+              ? ''
+              : displayedEmail,
+    );
+    final formKey = GlobalKey<FormState>();
+    final result = await Get.dialog<String>(
+      Builder(
+        builder:
+            (dialogContext) => AlertDialog(
+              title: Text('Email manzil'.tr),
+              content: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextFormField(
+                      controller: controller,
+                      keyboardType: TextInputType.emailAddress,
+                      autocorrect: false,
+                      decoration: InputDecoration(
+                        labelText: 'Email manzil'.tr,
+                        hintText: 'name@example.com',
+                        prefixIcon: const Icon(LucideIcons.mail),
+                      ),
+                      validator: (value) {
+                        final email = value?.trim() ?? '';
+                        if (email.isEmpty) return 'Email manzilini kiriting'.tr;
+                        if (!GetUtils.isEmail(email)) {
+                          return 'Email manzili noto‘g‘ri'.tr;
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Bu aloqa uchun email. Ilovaga kirish usulingiz o‘zgarmaydi.'
+                          .tr,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                if ((user?.data?.contactEmail?.isNotEmpty ?? false))
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(''),
+                    child: Text('O‘chirish'.tr),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: Text('Bekor qilish'.tr),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    if (formKey.currentState?.validate() ?? false) {
+                      Navigator.of(dialogContext).pop(controller.text.trim());
+                    }
+                  },
+                  child: Text('Saqlash'.tr),
+                ),
+              ],
+            ),
       ),
     );
+    controller.dispose();
+    if (result == null) return;
+    final error = await apiController.updateContactEmail(
+      result.isEmpty ? null : result,
+    );
+    if (error == null) {
+      ShowToast.show('Muvaffaqiyatli'.tr, 'Email manzili saqlandi'.tr, 1, 0);
+    } else {
+      ShowToast.show('Xatolik'.tr, error, 4, 1);
+    }
   }
 
   Future<void> _deleteAccount() async {

@@ -1,8 +1,6 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:ishtopchi/controllers/api_controller.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../common/widgets/app_form.dart';
 import '../../../common/widgets/app_ui.dart';
@@ -32,7 +30,7 @@ class RegisterScreen extends StatelessWidget {
   Future<void> _pickImage() async {
     final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
     if (image != null) {
-      registerController.selectedImage.value = File(image.path);
+      registerController.selectedImage.value = image;
       Get.snackbar(
         'Muvaffaqiyatli'.tr,
         'Surat tanlandi'.tr,
@@ -44,8 +42,6 @@ class RegisterScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    ApiController().fetchRegions();
-
     return AppScreen(
       title: 'Ro‘yxatdan o‘tish'.tr,
       child: SingleChildScrollView(
@@ -123,12 +119,8 @@ class RegisterScreen extends StatelessWidget {
                         registerController.regions.isEmpty &&
                         !registerController.isLoadingRegions.value,
                     onChanged: (newValue) {
-                      if (newValue != null &&
-                          newValue !=
-                              registerController.selectedRegionId.value) {
-                        registerController.selectedRegionId.value = newValue;
-                        registerController.districts.clear();
-                        registerController.selectedDistrictId.value = '0';
+                      if (newValue != null) {
+                        registerController.selectRegion(newValue);
                       }
                     },
                   ),
@@ -139,6 +131,9 @@ class RegisterScreen extends StatelessWidget {
                 delay: const Duration(milliseconds: 260),
                 child: Obx(
                   () => AppSelectField(
+                    key: ValueKey(
+                      'register-district-${registerController.selectedRegionId.value}',
+                    ),
                     items: registerController.districts,
                     value: registerController.selectedDistrictId.value,
                     label: 'Tuman',
@@ -170,6 +165,56 @@ class RegisterScreen extends StatelessWidget {
                   ),
                 ),
               ),
+              Obx(() {
+                final message = registerController.registrationFeedback.value;
+                if (message.isEmpty) return const SizedBox.shrink();
+                final isSuccess = message == 'Ma’lumotlar saqlandi.';
+                final isLoading = registerController.isRegistering.value;
+                final color =
+                    isSuccess
+                        ? Colors.green
+                        : isLoading
+                        ? Theme.of(context).colorScheme.primary
+                        : Theme.of(context).colorScheme.error;
+                return Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            isSuccess
+                                ? Icons.check_circle_outline
+                                : isLoading
+                                ? Icons.hourglass_top_rounded
+                                : Icons.error_outline_rounded,
+                            size: 18,
+                            color: color,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              message,
+                              style: TextStyle(color: color, fontSize: 13),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (registerController.requiresReauthentication.value)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: OutlinedButton.icon(
+                            onPressed: registerController.returnToLogin,
+                            icon: const Icon(Icons.login),
+                            label: const Text('Qayta kirish'),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              }),
             ],
           ),
         ),

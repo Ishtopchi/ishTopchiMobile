@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:map_launcher/map_launcher.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../config/theme/app_colors.dart';
 import '../../config/theme/app_theme.dart';
 
@@ -15,6 +17,43 @@ class MapLauncherBottomSheet {
     String? title,
   }) async {
     HapticFeedback.lightImpact();
+
+    if (kIsWeb) {
+      if (!context.mounted) return;
+      Get.bottomSheet(
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.navigation_outlined),
+                  title: Text('Google Maps'.tr),
+                  onTap: () => _openWebRoute(
+                    'https://www.google.com/maps/dir/?api=1&destination=${coordinates.latitude},${coordinates.longitude}&travelmode=driving',
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.explore_outlined),
+                  title: Text('Yandex Navigator'.tr),
+                  onTap: () => _openWebRoute(
+                    'https://yandex.com/maps/?rtext=~${coordinates.latitude},${coordinates.longitude}&rtt=auto',
+                  ),
+                ),
+                TextButton(
+                  onPressed: Get.back,
+                  child: Text('Bekor qilish'.tr),
+                ),
+              ],
+            ),
+          ),
+        ),
+        isScrollControlled: true,
+        backgroundColor: Theme.of(context).cardTheme.color,
+      );
+      return;
+    }
 
     List<AvailableMap> availableMaps;
 
@@ -95,12 +134,14 @@ class MapLauncherBottomSheet {
                             onTap: () async {
                               Navigator.of(context).pop();
                               HapticFeedback.lightImpact();
-                              await map.showMarker(
-                                coords: Coords(
+                              await map.showDirections(
+                                destination: Coords(
                                   coordinates.latitude,
                                   coordinates.longitude,
                                 ),
-                                title: title ?? 'Joylashuv',
+                                destinationTitle: title ?? 'Joylashuv',
+                                // Boshlanish nuqtasi berilmasa, navigator
+                                // foydalanuvchining joriy manzilidan yo‘l chizadi.
                               );
                             },
                           );
@@ -148,6 +189,14 @@ class MapLauncherBottomSheet {
       backgroundColor: Colors.transparent,
       elevation: 0,
     );
+  }
+
+  static Future<void> _openWebRoute(String url) async {
+    Get.back();
+    final uri = Uri.parse(url);
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      _showError();
+    }
   }
 
   static void _showError() {

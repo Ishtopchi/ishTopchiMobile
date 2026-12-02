@@ -51,6 +51,7 @@ Future<void> _pumpHome(
   required double scale,
   required Brightness brightness,
   required bool grid,
+  bool focusSearch = false,
 }) async {
   final image = await tester.runAsync(
     () => createTestImage(width: 16, height: 10),
@@ -107,7 +108,9 @@ Future<void> _pumpHome(
             ).copyWith(textScaler: TextScaler.linear(scale)),
             child: child!,
           ),
-      home: const Scaffold(body: SafeArea(child: MainContent())),
+      home: Scaffold(
+        body: SafeArea(child: MainContent(focusSearch: focusSearch)),
+      ),
     ),
   );
   // Chiqish animatsiyalari tugashi uchun.
@@ -181,6 +184,7 @@ void main() {
       scale: 1,
       brightness: Brightness.dark,
       grid: true,
+      focusSearch: true,
     );
 
     await tester.tap(find.byTooltip('Ro‘yxat ko‘rinishi'));

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart' hide FormData, MultipartFile;
+import 'package:image_picker/image_picker.dart';
 import 'package:ishtopchi/core/services/show_toast.dart';
 import '../config/routes/app_routes.dart';
 import '../core/models/devices_model.dart';
@@ -22,7 +23,28 @@ import '../modules/profile/views/edit_profile_screen.dart';
 import 'funcController.dart';
 
 class ApiController extends GetxController {
-  static const String _baseUrl = 'https://ishtopchi.uz/api';
+  static const bool serviceApiEnabled = bool.fromEnvironment(
+    'ISHTOPCHI_SERVICE_API_ENABLED',
+    defaultValue: true,
+  );
+
+  static const String _baseUrl = String.fromEnvironment(
+    'ISHTOPCHI_API_BASE_URL',
+    defaultValue: 'https://ishtopchi.uz/api',
+  );
+  // Local and staging builds can override the service API independently.
+  static const String _serviceBaseUrl = String.fromEnvironment(
+    'ISHTOPCHI_SERVICE_API_BASE_URL',
+    defaultValue: _baseUrl,
+  );
+
+  Map<String, String> get _serviceAuthHeaders {
+    final token = funcController.getToken()?.trim() ?? '';
+    if (token.isEmpty) {
+      throw StateError('Kirish muddati tugagan. Qayta kiring.');
+    }
+    return {'Authorization': 'Bearer $token'};
+  }
 
   final Dio _dio = Dio(
     BaseOptions(
@@ -31,16 +53,32 @@ class ApiController extends GetxController {
     ),
   );
 
-  final FuncController funcController = Get.put(FuncController());
+  final FuncController funcController = Get.find<FuncController>();
 
-  Future<String?> uploadImage(File image, String? token) async {
+  Future<String?> uploadImage(
+    Object image,
+    String? token, {
+    bool useServiceApi = false,
+  }) async {
     try {
-      final String fileName = image.path.split('/').last;
-      final formData = FormData.fromMap({
-        'file': await MultipartFile.fromFile(image.path, filename: fileName),
-      });
+      final String fileName =
+          image is XFile
+              ? image.name
+              : image is File
+              ? image.path.split('/').last
+              : 'upload';
+      final multipartFile =
+          image is XFile
+              ? MultipartFile.fromBytes(
+                await image.readAsBytes(),
+                filename: fileName,
+              )
+              : image is File
+              ? await MultipartFile.fromFile(image.path, filename: fileName)
+              : throw ArgumentError.value(image, 'image', 'Unsupported image');
+      final formData = FormData.fromMap({'file': multipartFile});
       final response = await _dio.post(
-        '$_baseUrl/upload/image',
+        '${useServiceApi ? _serviceBaseUrl : _baseUrl}/upload/image',
         data: formData,
         options: Options(
           headers: {
@@ -51,8 +89,15 @@ class ApiController extends GetxController {
         ),
       );
       if (response.statusCode == 200 || response.statusCode == 201) {
-        final String url = response.data['data']['url'];
-        return url;
+        final dynamic payload = response.data;
+        final dynamic url =
+            payload is Map
+                ? (payload['url'] ??
+                    (payload['data'] is Map ? payload['data']['url'] : null))
+                : null;
+        if (url is String && url.isNotEmpty) return url;
+        debugPrint('❌ uploadImage: server javobida URL yo‘q: $payload');
+        return null;
       } else {
         ShowToast.show(
           'Xatolik',
@@ -76,8 +121,7 @@ class ApiController extends GetxController {
       final response = await _dio.get('$_baseUrl/regions');
 
       if (response.statusCode == 200) {
-        final data = response.data['data']['items'] as List<dynamic>;
-        return data.cast<Map<String, dynamic>>();
+        return _extractListItems(response.data);
       } else {
         throw Exception('Viloyatlarni olishda xatolik: ${response.statusCode}');
       }
@@ -91,11 +135,11 @@ class ApiController extends GetxController {
   Future<List<Map<String, dynamic>>> fetchDistricts(int regionId) async {
     try {
       final response = await _dio.get(
-        '$_baseUrl/districts?region_id=$regionId&page=1&limit=1000',
+        '$_baseUrl/districts',
+        queryParameters: {'region_id': regionId, 'page': 1, 'limit': 1000},
       );
       if (response.statusCode == 200) {
-        final data = response.data['data']['items'] as List<dynamic>;
-        return data.cast<Map<String, dynamic>>();
+        return _extractListItems(response.data);
       } else {
         throw Exception('Tumanlarni olishda xatolik: ${response.statusCode}');
       }
@@ -105,49 +149,55 @@ class ApiController extends GetxController {
     }
   }
 
-  Future<void> sendGoogleIdToken(
-    String idToken,
-    String platform,
-    String fullName,
-    String fcmToken,
-    String deviceId,
-    String devicePlatform,
-    String deviceName,
-  ) async {
-    debugPrint('ID Token: $idToken');
-    debugPrint('Platform: $platform');
+  /// API kolleksiyalari turli javob shakllarida kelishi mumkin:
+  /// `data: []`, `data: {items: []}` yoki to‘g‘ridan-to‘g‘ri `items: []`.
+  /// Viloyat va tuman maydonlari bularning barchasini bir xil o‘qiydi.
+  List<Map<String, dynamic>> _extractListItems(dynamic body) {
+    dynamic value = body;
+    if (value is Map) {
+      value = value['data'] ?? value;
+      if (value is Map) {
+        value =
+            value['items'] ??
+            value['results'] ??
+            value['regions'] ??
+            value['districts'];
+      }
+    }
+    if (value is! List) return <Map<String, dynamic>>[];
+    return value
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList(growable: false);
+  }
+
+  Future<void> sendGoogleIdToken(String idToken, String platform) async {
     try {
       final response = await _dio.post(
         '$_baseUrl/oauth/google',
         options: Options(
           headers: {'accept': '*/*', 'Content-Type': 'application/json'},
         ),
-        data: {
-          'idToken': idToken,
-          'platform': platform,
-          //'fullName': fullName,
-          'fcmToken': fcmToken,
-          'deviceId': deviceId,
-          'devicePlatform': devicePlatform,
-          'deviceName': deviceName,
-        },
+        data: {'idToken': idToken, 'platform': platform},
       );
       if (response.statusCode == 200 || response.statusCode == 201) {
-        debugPrint('API javobi: ${response.data}');
         final accessToken = response.data['data']['token']['access_token'];
         await funcController.saveToken(accessToken);
+        funcController.checkAndHandleDevice();
         getMe();
-        debugPrint('Access token saqlandi: $accessToken');
+        debugPrint('Access token saqlandi.');
         Get.offNamed(AppRoutes.main);
       } else {
-        debugPrint('${response.data}');
-        throw Exception(
-          'API xatosi: ${response.statusCode} - ${response.data}',
-        );
+        debugPrint('Google orqali kirishda xato: ${response.statusCode}');
+        throw Exception('API xatosi: ${response.statusCode}');
       }
-    } catch (error) {
-      debugPrint('API so‘rovi xatosi: $error');
-      throw Exception('API so‘rovi xatosi: $error');
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      final message =
+          status == null
+              ? 'Kirish serveriga ulanib bo‘lmadi.'
+              : 'Google orqali kirish so‘rovi bajarilmadi ($status).';
+      ShowToast.show('Xatolik'.tr, message.tr, 3, 1);
     }
   }
 
@@ -160,12 +210,8 @@ class ApiController extends GetxController {
     String devicePlatform,
     String deviceName,
   ) async {
-    debugPrint('ID Token: $idToken');
     debugPrint('Platform: $platform');
-    debugPrint('FCM Token: $fcmToken');
-    debugPrint('Device ID: $deviceId');
     debugPrint('Device Platform: $devicePlatform');
-    debugPrint('Device Name: $deviceName');
     try {
       //final response = await _dio.post('$_baseUrl/oauth/apple', options: Options(headers: {'accept': '*/*', 'Content-Type': 'application/json'}), data: {'idToken': idToken, 'platform': platform});
       final response = await _dio.post(
@@ -188,20 +234,17 @@ class ApiController extends GetxController {
         },
       );
       if (response.statusCode == 200 || response.statusCode == 201) {
-        debugPrint('API javobi: ${response.data}');
         final accessToken = response.data['data']['token']['access_token'];
         await funcController.saveToken(accessToken);
         getMe();
-        debugPrint('Access token saqlandi: $accessToken');
+        debugPrint('Access token saqlandi.');
         Get.offNamed(AppRoutes.main);
       } else {
-        debugPrint('${response.data}');
-        throw Exception(
-          'API xatosi: ${response.statusCode} - ${response.data}',
-        );
+        debugPrint('Apple orqali kirishda xato: ${response.statusCode}');
+        throw Exception('API xatosi: ${response.statusCode}');
       }
     } catch (e) {
-      debugPrint('API so‘rovi xatosi: $e');
+      debugPrint('Apple orqali kirish so‘rovi bajarilmadi.');
       //throw Exception('API so‘rovi xatosi: $error');
       int? statusCode;
       statusCode = e is DioError ? e.response?.statusCode : null;
@@ -214,7 +257,6 @@ class ApiController extends GetxController {
   }
 
   Future<void> getMe() async {
-    debugPrint('getMe token: ${funcController.globalToken.value}');
     try {
       final response = await _dio.get(
         '$_baseUrl/user/me',
@@ -228,9 +270,11 @@ class ApiController extends GetxController {
       if (response.statusCode == 200 || response.statusCode == 201) {
         final data = response.data;
         //debugPrint('User ME: $data');
+        funcController.setUserMe(UserMe.fromJson(data));
+        // Load the feed after the profile so its district can be used as
+        // the default location filter.
         fetchPosts();
         fetchWishlist();
-        funcController.setUserMe(UserMe.fromJson(data));
         if (funcController.userMe.value.data?.firstName == 'DEFAULT_NAME') {
           debugPrint('DEFAULT_NAME');
           Get.to(
@@ -265,7 +309,7 @@ class ApiController extends GetxController {
           default:
             errorMessage = 'Noma’lum xato: ${response.statusCode}';
         }
-        debugPrint('getMe xatosi: ${response.statusCode} - ${response.data}');
+        debugPrint('getMe xatosi: ${response.statusCode}');
         ShowToast.show('Xatolik', errorMessage, 2, 1);
       }
     } catch (e) {
@@ -286,7 +330,10 @@ class ApiController extends GetxController {
     }
   }
 
-  Future generateOtp(String phoneNumber) async {
+  Future<bool> generateOtp(
+    String phoneNumber, {
+    bool openVerification = true,
+  }) async {
     //debugPrint('Phone number: $phoneNumber');
     try {
       final response = await _dio.post(
@@ -297,36 +344,44 @@ class ApiController extends GetxController {
         ),
       );
       if (response.statusCode == 200 || response.statusCode == 201) {
-        debugPrint('API javobi: ${response.data}');
-        final encryptedOtp = response.data['data'];
-        debugPrint('OTP yuborildi. Encrypted OTP: $encryptedOtp');
-        funcController.setOtpTokenOnly(encryptedOtp);
-        funcController.setOtpPhone(phoneNumber);
-        Get.to(
-          () => OtpVerificationScreen(phone: phoneNumber.trim()),
-          transition: Transition.fadeIn,
-        );
+        final body = response.data;
+        final fingerprint = body is Map ? body['data'] : body;
+        if (fingerprint is! String || fingerprint.trim().isEmpty) {
+          ShowToast.show(
+            'Xatolik'.tr,
+            'Serverdan tasdiqlash ma’lumoti olinmadi.'.tr,
+            3,
+            1,
+          );
+          return false;
+        }
+        funcController.setOtpToken(fingerprint.trim(), phoneNumber);
+        if (openVerification) {
+          Get.to(
+            () => OtpVerificationScreen(phone: phoneNumber.trim()),
+            transition: Transition.fadeIn,
+          );
+        }
+        return true;
       } else {
         debugPrint('OTP yuborishda xatolik: ${response.statusCode}');
+        return false;
       }
-    } catch (e) {
-      int? statusCode;
-      statusCode = e is DioError ? e.response?.statusCode : null;
-      if (statusCode == 401) {
-        ShowToast.show('Xatolik', e.toString(), 3, 1);
-      } else {
-        ShowToast.show('Xatolik', e.toString(), 3, 1);
-      }
-      debugPrint('generateOtp xatolik: $e');
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      final message =
+          status == null
+              ? 'Kirish serveriga ulanib bo‘lmadi.'
+              : 'Telegramga kod yuborib bo‘lmadi ($status).';
+      ShowToast.show('Xatolik'.tr, message.tr, 3, 1);
+      return false;
     }
   }
 
-  Future<bool> loginWithOtp({required String otp}) async {
+  Future<String?> loginWithOtp({required String otp}) async {
     final fingerprint = funcController.getOtpToken();
     final phone = funcController.getOtpPhone();
-    print(
-      'OTP: $otp, Fingerprint: $fingerprint, Phone: $phone, fcmToken ${funcController.fcmToken.value}, deviceId ${funcController.deviceId.value}, platform ${funcController.platform.value}, deviceName ${funcController.deviceName.value}',
-    );
+    if (fingerprint.isEmpty) return 'Avval yangi kod so‘rang.';
     try {
       final response = await _dio.post(
         '$_baseUrl/otp-based-auth/login',
@@ -334,62 +389,85 @@ class ApiController extends GetxController {
           "phone_number": phone,
           "otp": otp,
           "fingerprint": fingerprint,
-          "fcmToken": funcController.fcmToken.value,
-          "deviceId": funcController.deviceId.value,
-          //"devicePlatform": funcController.platform.value,
-          "platform": funcController.platform.value,
-          "deviceName": funcController.deviceName.value,
         }),
         options: Options(
-          headers: {
-            'accept': '*/*',
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $fingerprint',
-          },
+          headers: {'accept': '*/*', 'Content-Type': 'application/json'},
         ),
       );
-      debugPrint('✅ Javob: ${response.data}');
       if (response.statusCode == 200 || response.statusCode == 201) {
-        if (response.data['meta']['is_first_login'] == true) {
-          final token = response.data['data']['token']['access_token'];
-          await funcController.saveToken(token);
-          Get.toNamed(AppRoutes.register);
-          debugPrint('✅ Login muvaffaqiyatli. Access Token: $token');
-          return true;
+        final body = response.data;
+        final session = body is Map ? (body['data'] ?? body) : null;
+        final credentials = session is Map ? session['token'] : null;
+        final token = credentials is Map ? credentials['access_token'] : null;
+        if (token is! String || token.isEmpty) {
+          return 'Server kirish ma’lumotini qaytarmadi.';
+        }
+        await funcController.saveToken(token);
+        funcController.clearOtp();
+        // The server can register the device once the new account exists.
+        funcController.checkAndHandleDevice();
+        final user = session is Map ? session['user'] : null;
+        final meta = body is Map ? body['meta'] : null;
+        final firstName =
+            user is Map ? user['first_name']?.toString().trim() ?? '' : '';
+        final lastName =
+            user is Map ? user['last_name']?.toString().trim() ?? '' : '';
+        final hasDistrict =
+            user is Map &&
+            user['district'] != null &&
+            user['district'] != false;
+        final needsProfileCompletion =
+            (meta is Map && meta['is_first_login'] == true) ||
+            firstName.isEmpty ||
+            firstName.toUpperCase() == 'DEFAULT_NAME' ||
+            lastName.isEmpty ||
+            !hasDistrict;
+
+        if (needsProfileCompletion) {
+          Get.offAllNamed(AppRoutes.register);
         } else {
-          final token = response.data['data']['token']['access_token'];
-          await funcController.saveToken(token);
-          //Get.offNamed(AppRoutes.main);
           Get.offAllNamed(AppRoutes.main);
           getMe();
-          debugPrint('✅ Login muvaffaqiyatli. Access Token: $token');
-          return true;
         }
-      } else {
-        debugPrint('❌ Status: ${response.statusCode}');
-        return false;
+        return null;
       }
-    } catch (e) {
-      debugPrint('❌ loginWithOtp xatolik: $e');
-      return false;
+      return 'Kirish so‘rovi bajarilmadi (${response.statusCode}).';
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      final body = error.response?.data;
+      final message = body is Map ? body['message'] : null;
+      if (status == 400 && message == 'Invalid OTP') {
+        return 'Kod qabul qilinmadi. Telegramdagi oxirgi kodni kiriting yoki yangi kod so‘rang.';
+      }
+      if (status == 429)
+        return 'Urinishlar ko‘payib ketdi. Birozdan keyin urinib ko‘ring.';
+      if (status == null)
+        return 'Kirish serveriga ulanib bo‘lmadi. Internetni tekshiring va qayta urinib ko‘ring.';
+      return 'Kirish so‘rovi bajarilmadi ($status).';
+    } catch (_) {
+      return 'Kirishni yakunlab bo‘lmadi. Qayta urinib ko‘ring.';
     }
   }
 
-  Future completeRegistration({
+  Future<String?> completeRegistration({
     required String firstName,
     required String lastName,
     required int districtId,
     required String birthDate,
     required String gender,
-    required File? image,
+    required XFile? image,
   }) async {
+    final accessToken = funcController.getToken()?.trim() ?? '';
     try {
+      if (accessToken.isEmpty) {
+        return 'Kirish sessiyasi topilmadi. Telefon raqami va SMS kodi bilan qayta kiring.';
+      }
       String? imageUrl;
       if (image != null) {
-        imageUrl = await uploadImage(image, funcController.getToken());
+        imageUrl = await uploadImage(image, accessToken);
         if (imageUrl == null) {
           debugPrint('❌ Rasm yuklashda muammo bo‘ldi');
-          return;
+          return 'Rasmni serverga yuklab bo‘lmadi.';
         }
       }
       final Map<String, dynamic> data = {
@@ -402,14 +480,13 @@ class ApiController extends GetxController {
       if (imageUrl != null) {
         data['profile_picture'] = imageUrl;
       }
-      debugPrint('➡️ Registration body: $data');
       final response = await _dio.post(
         '$_baseUrl/otp-based-auth/complete-registration',
         data: data,
         options: Options(
           headers: {
             'accept': '*/*',
-            'Authorization': 'Bearer ${funcController.getToken()}',
+            'Authorization': 'Bearer $accessToken',
             'Content-Type': 'application/json',
           },
         ),
@@ -417,35 +494,84 @@ class ApiController extends GetxController {
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         debugPrint('✅ Ro‘yxatdan o‘tish yakunlandi.');
-        Get.offNamed(AppRoutes.main);
+        funcController.setBarIndex(4);
+        Get.offAllNamed(AppRoutes.main);
+        return null;
       } else {
-        debugPrint(
-          '❌ completeRegistration xatolik: ${response.statusCode} - ${response.data}',
+        debugPrint('❌ completeRegistration xatolik: ${response.statusCode}');
+        return _apiErrorMessage(
+          response.data,
+          response.statusCode,
+          'Profilni saqlab bo‘lmadi',
         );
       }
     } catch (e) {
       debugPrint('❌ completeRegistration exception: $e');
+      if (e is DioException) {
+        debugPrint('❌ Registration API response: ${e.response?.data}');
+        final responseData = e.response?.data;
+        final serverMessage =
+            responseData is Map
+                ? responseData['message']?.toString().toLowerCase()
+                : null;
+        if (serverMessage == 'authentication required') {
+          await funcController.deleteToken();
+          return accessToken.isEmpty
+              ? 'Kirish sessiyasi topilmadi. Telefon raqami va SMS kodi bilan qayta kiring.'
+              : 'Lokal sinov sessiyasi yaroqsiz. Telefon raqami va SMS-kod bilan qayta kiring.';
+        }
+        return _apiErrorMessage(
+          e.response?.data,
+          e.response?.statusCode,
+          e.message ?? 'Serverga ulanishda xatolik',
+        );
+      }
+      return 'Profilni saqlashda xatolik yuz berdi.';
     }
   }
 
+  String _apiErrorMessage(dynamic data, int? statusCode, String fallback) {
+    if (data is Map) {
+      final message = data['message'] ?? data['error'];
+      if (message is String && message.trim().isNotEmpty) return message;
+      if (message is List && message.isNotEmpty) {
+        return message.map((item) => item.toString()).join('\n');
+      }
+    }
+    return statusCode == null ? fallback : '$fallback (HTTP $statusCode)';
+  }
+
+  String _resumeErrorMessage(dynamic data, int? statusCode, String fallback) {
+    if (statusCode == 401) {
+      return 'Kirish muddati tugagan. Ilovaga qayta kiring.';
+    }
+    if (statusCode == 403) {
+      return 'Rezyumeni saqlash uchun ruxsat berilmadi.';
+    }
+    return _apiErrorMessage(data, statusCode, fallback);
+  }
+
   // Profilni yangilash
-  Future<bool> updateProfile({
+  Future<String?> updateProfile({
     required String firstName,
     required String lastName,
     required int districtId,
     required String birthDate,
     required String gender,
-    File? image,
+    XFile? image,
   }) async {
     try {
-      if (funcController.globalToken.value == '')
-        throw Exception('updateProfile Token mavjud emas');
+      final accessToken = funcController.getToken()?.trim() ?? '';
+      final userId = funcController.userMe.value.data?.id;
+      if (accessToken.isEmpty || userId == null || userId <= 0) {
+        return 'Kirish sessiyasi topilmadi. Qayta kirib, profilni saqlang.';
+      }
       String? imageUrl;
       if (image != null) {
-        imageUrl = await uploadImage(image, funcController.globalToken.value);
+        imageUrl = await uploadImage(image, accessToken);
         if (imageUrl == null) {
           debugPrint('❌ Rasm yuklashda muammo bo‘ldi');
-          return false;
+          return 'Rasmni serverga yuklab bo‘lmadi.';
         }
       }
 
@@ -459,41 +585,96 @@ class ApiController extends GetxController {
       if (imageUrl != null) {
         data['profile_picture'] = imageUrl;
       }
-      final userId =
-          funcController.userMe.value.data?.id ??
-          0; // Foydalanuvchi ID sini olish
       final response = await _dio.patch(
         '$_baseUrl/user/$userId',
         data: json.encode(data),
         options: Options(
           headers: {
             'accept': 'application/json',
-            'Authorization': 'Bearer ${funcController.globalToken.value}',
+            'Authorization': 'Bearer $accessToken',
             'Content-Type': 'application/json',
           },
         ),
       );
       if (response.statusCode == 200) {
-        debugPrint('✅ Profil yangilandi: ${response.data}');
+        debugPrint('✅ Profil yangilandi.');
         await getMe();
-        return true;
+        return null;
       } else {
-        debugPrint(
-          '❌ updateProfile xatolik: ${response.statusCode} - ${response.data}',
+        debugPrint('❌ updateProfile xatolik: ${response.statusCode}');
+        return _apiErrorMessage(
+          response.data,
+          response.statusCode,
+          'Profilni yangilab bo‘lmadi',
         );
-        return false;
       }
     } catch (e) {
       debugPrint('❌ updateProfile exception: $e');
-      return false;
+      if (e is DioException) {
+        debugPrint('❌ Profile update API response: ${e.response?.data}');
+        final serverMessage =
+            e.response?.data is Map
+                ? (e.response?.data as Map)['message']?.toString().toLowerCase()
+                : null;
+        if (e.response?.statusCode == 401 ||
+            serverMessage == 'authentication required') {
+          await funcController.deleteToken();
+          return 'Kirish sessiyasi lokal serverda tasdiqlanmadi. Qayta kirib, profilni saqlang.';
+        }
+        return _apiErrorMessage(
+          e.response?.data,
+          e.response?.statusCode,
+          e.message ?? 'Serverga ulanishda xatolik',
+        );
+      }
+      return 'Profilni yangilashda xatolik yuz berdi.';
+    }
+  }
+
+  Future<String?> updateContactEmail(String? email) async {
+    try {
+      final userId = funcController.userMe.value.data?.id;
+      final token = funcController.getToken()?.trim() ?? '';
+      if (userId == null || token.isEmpty) return 'Kirish sessiyasi topilmadi.';
+      final response = await _dio.patch(
+        '$_baseUrl/user/$userId',
+        data: {'contact_email': email},
+        options: Options(
+          headers: {
+            'accept': 'application/json',
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+        ),
+      );
+      if (response.statusCode == 200) {
+        await getMe();
+        return null;
+      }
+      return _apiErrorMessage(
+        response.data,
+        response.statusCode,
+        'Email saqlanmadi',
+      );
+    } catch (e) {
+      return e is DioException
+          ? _apiErrorMessage(
+            e.response?.data,
+            e.response?.statusCode,
+            'Email saqlanmadi',
+          )
+          : 'Email saqlanmadi: $e';
     }
   }
 
   // Kategoriyalarni olish
-  Future<List<Map<String, dynamic>>> fetchCategories() async {
+  Future<List<Map<String, dynamic>>> fetchCategories({
+    String? categoryType,
+  }) async {
+    if (categoryType == 'SERVICE' && !serviceApiEnabled) return [];
     try {
       final response = await _dio.get(
-        '$_baseUrl/category?page=1&limit=1000',
+        '${categoryType == 'SERVICE' ? _serviceBaseUrl : _baseUrl}/category?page=1&limit=1000${categoryType == null ? '' : '&category_type=$categoryType'}',
         options: Options(
           headers: {
             'accept': '*/*',
@@ -520,36 +701,80 @@ class ApiController extends GetxController {
     int page = 1,
     int limit = 10,
     String? search,
+    String? postType,
   }) async {
     try {
       funcController.isLoading.value = true;
+      if (postType == 'SERVICE' && !serviceApiEnabled) {
+        if (page == 1) {
+          funcController.posts.clear();
+          funcController.totalPosts.value = 0;
+          funcController.hasMore.value = false;
+        }
+        return;
+      }
       if (page == 1) {
         funcController.hasMore.value = true;
       }
-      String url = '$_baseUrl/posts?page=$page&limit=$limit';
-      if (funcController.selectedDistrict.value != null) {
-        url += '&district_id=${funcController.selectedDistrict.value}';
-      } else if (funcController.userMe.value.data?.district?.id != null) {
-        //url += '&district_id=${funcController.userMe.value?.data?.district?.id}';
+      final selectedDistrictId = funcController.selectedDistrict.value;
+      final profileDistrictId =
+          funcController.getToken()?.isNotEmpty == true
+              ? funcController.userMe.value.data?.district?.id
+              : null;
+      final districtId = selectedDistrictId ?? profileDistrictId;
+      final queryParameters = <String, dynamic>{'page': page, 'limit': limit};
+      if (postType != null) queryParameters['post_type'] = postType;
+      if (postType == 'SERVICE') {
+        queryParameters['service_availability'] = 'AVAILABLE';
+        if (funcController.serviceExperienceMin.value > 0) {
+          queryParameters['service_experience_min'] =
+              funcController.serviceExperienceMin.value;
+        }
+        queryParameters['service_sort'] = funcController.serviceSort.value;
+        if (funcController.serviceLatitude.value != null &&
+            funcController.serviceLongitude.value != null) {
+          queryParameters['latitude'] = funcController.serviceLatitude.value;
+          queryParameters['longitude'] = funcController.serviceLongitude.value;
+          queryParameters['radius_km'] = funcController.serviceRadiusKm.value;
+        }
+      } else if (funcController.nearbySearchEnabled.value &&
+          funcController.serviceLatitude.value != null &&
+          funcController.serviceLongitude.value != null) {
+        queryParameters['latitude'] = funcController.serviceLatitude.value;
+        queryParameters['longitude'] = funcController.serviceLongitude.value;
+        queryParameters['radius_km'] = funcController.serviceRadiusKm.value;
       }
+      final nearbyServiceSearch =
+          postType == 'SERVICE' &&
+          funcController.serviceSort.value == 'nearest';
+      if (districtId != null &&
+          !(nearbyServiceSearch ||
+              (funcController.nearbySearchEnabled.value &&
+                  postType != 'SERVICE'))) {
+        queryParameters['district_id'] = districtId;
+      }
+      final categoryId = funcController.selectedCategory.value;
+      if (categoryId != null) queryParameters['category_id'] = categoryId;
       if (funcController.jobType.value != null) {
-        url += '&job_type=${funcController.jobType.value}';
+        queryParameters['job_type'] = funcController.jobType.value;
       }
       if (funcController.employmentType.value != null) {
-        url += '&employment_type=${funcController.employmentType.value}';
+        queryParameters['employment_type'] =
+            funcController.employmentType.value;
       }
       if (funcController.minPrice.value != null) {
-        url += '&salary_from=${funcController.minPrice.value}';
+        queryParameters['salary_from'] = funcController.minPrice.value;
       }
       if (funcController.maxPrice.value != null) {
-        url += '&salary_to=${funcController.maxPrice.value}';
+        queryParameters['salary_to'] = funcController.maxPrice.value;
       }
 
       if (search != null && search.isNotEmpty) {
-        url += '&search=$search';
+        queryParameters['search'] = search;
       }
       final response = await _dio.get(
-        url,
+        '${postType == 'SERVICE' ? _serviceBaseUrl : _baseUrl}/posts',
+        queryParameters: queryParameters,
         options: Options(
           headers: {
             'accept': '*/*',
@@ -623,9 +848,7 @@ class ApiController extends GetxController {
           3,
           1,
         );
-        debugPrint(
-          '❌ fetchUserStats xatolik: ${response.statusCode} - ${response.data}',
-        );
+        debugPrint('❌ fetchUserStats xatolik: ${response.statusCode}');
       }
     } catch (e) {
       debugPrint('fetchUserStats xatolik: $e');
@@ -685,10 +908,62 @@ class ApiController extends GetxController {
     }
   }
 
-  Future<void> createPost(Map<String, dynamic> postData, String token) async {
+  Future<bool> updateMyPost(int postId, Map<String, dynamic> changes) async {
+    try {
+      final response = await _dio.patch(
+        '$_baseUrl/posts/$postId',
+        data: changes,
+        options: Options(headers: _serviceAuthHeaders),
+      );
+      if (response.statusCode == 200) {
+        final post = funcController.mePosts.firstWhereOrNull(
+          (item) => item.id == postId,
+        );
+        if (post != null) {
+          if (changes['title'] is String)
+            post.title = changes['title'] as String;
+          if (changes['content'] is String)
+            post.content = changes['content'] as String;
+          if (changes['is_open'] is bool)
+            post.isOpen = changes['is_open'] as bool;
+          funcController.mePosts.refresh();
+        }
+        return true;
+      }
+    } catch (e) {
+      debugPrint('E’lon yangilanmadi: $e');
+    }
+    return false;
+  }
+
+  Future<bool> deleteMyPost(int postId) async {
+    try {
+      final response = await _dio.delete(
+        '$_baseUrl/posts/$postId',
+        options: Options(headers: _serviceAuthHeaders),
+      );
+      if (response.statusCode == 200 || response.statusCode == 204) {
+        funcController.mePosts.removeWhere((item) => item.id == postId);
+        funcController
+            .totalMePosts
+            .value = (funcController.totalMePosts.value - 1).clamp(0, 1 << 31);
+        funcController.posts.removeWhere((item) => item.id == postId);
+        return true;
+      }
+    } catch (e) {
+      debugPrint('E’lon o‘chirilmadi: $e');
+    }
+    return false;
+  }
+
+  Future<bool> createPost(
+    Map<String, dynamic> postData,
+    String token, {
+    bool useServiceApi = false,
+  }) async {
     try {
       final response = await _dio.post(
-        '$_baseUrl/posts',
+        '${useServiceApi ? _serviceBaseUrl : _baseUrl}/posts',
         data: json.encode(postData),
         options: Options(
           headers: {
@@ -699,28 +974,208 @@ class ApiController extends GetxController {
         ),
       );
       if (response.statusCode == 200 || response.statusCode == 201) {
-        ShowToast.show(
-          'Muvaffaqiyatli'.tr,
-          'Post muvaffaqiyatli yaratildi'.tr,
-          3,
-          1,
-        );
-        debugPrint('✅ Post muvaffaqiyatli yaratildi: ${response.data}');
+        debugPrint('✅ Post muvaffaqiyatli yaratildi.');
+        return true;
       } else {
-        debugPrint(
-          '❌ createPost xatolik: ${response.statusCode} - ${response.data}',
-        );
+        debugPrint('❌ createPost xatolik: ${response.statusCode}');
         ShowToast.show(
           'Xatolik'.tr,
           'Post yuborishda xatolik yuz berdi'.tr,
           3,
           1,
         );
+        return false;
       }
     } catch (e) {
       debugPrint('❌ createPost exception: $e');
       ShowToast.show('Xatolik'.tr, 'Post yuborishda xato: $e', 3, 1);
+      return false;
     }
+  }
+
+  dynamic _servicePayload(dynamic responseData) {
+    if (responseData is Map && responseData.containsKey('data')) {
+      return responseData['data'];
+    }
+    return responseData;
+  }
+
+  Future<Map<String, dynamic>?> fetchServiceProviderProfile() async {
+    if (!serviceApiEnabled) return null;
+    final response = await _dio.get(
+      '$_serviceBaseUrl/services/profile/me',
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    final payload = _servicePayload(response.data);
+    if (payload is Map) return Map<String, dynamic>.from(payload);
+    return null;
+  }
+
+  Future<List<Map<String, dynamic>>> fetchMyServiceListings() async {
+    if (!serviceApiEnabled) return const [];
+    final response = await _dio.get(
+      '$_serviceBaseUrl/services/listings/me',
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    final data = _servicePayload(response.data);
+    if (data is List) {
+      return data
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+    }
+    return const [];
+  }
+
+  Future<Map<String, dynamic>> saveServiceProviderProfile(
+    Map<String, dynamic> values,
+  ) async {
+    if (!serviceApiEnabled)
+      throw StateError(
+        'Xizmatlar API lokal serverga ulanmaguncha yopiq turadi.',
+      );
+    final response = await _dio.patch(
+      '$_serviceBaseUrl/services/profile/me',
+      data: values,
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    final payload = _servicePayload(response.data);
+    if (payload is! Map)
+      throw const FormatException('Profil javobi noto‘g‘ri.');
+    return Map<String, dynamic>.from(payload);
+  }
+
+  Future<Map<String, dynamic>> setServiceProviderAvailability(
+    String availability,
+  ) async {
+    if (!serviceApiEnabled)
+      throw StateError(
+        'Xizmatlar API lokal serverga ulanmaguncha yopiq turadi.',
+      );
+    final response = await _dio.patch(
+      '$_serviceBaseUrl/services/profile/me/availability',
+      data: {'availability': availability},
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    final payload = _servicePayload(response.data);
+    if (payload is! Map) throw const FormatException('Holat javobi noto‘g‘ri.');
+    return Map<String, dynamic>.from(payload);
+  }
+
+  Future<Map<String, dynamic>> setServiceListingAvailability(
+    int listingId,
+    String availability,
+  ) async {
+    if (!serviceApiEnabled)
+      throw StateError(
+        'Xizmatlar API lokal serverga ulanmaguncha yopiq turadi.',
+      );
+    final response = await _dio.patch(
+      '$_serviceBaseUrl/services/listings/$listingId/availability',
+      data: {'availability': availability},
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    final payload = _servicePayload(response.data);
+    if (payload is! Map)
+      throw const FormatException('Xizmat holati javobi noto‘g‘ri.');
+    return Map<String, dynamic>.from(payload);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchMyServiceOrders() async {
+    if (!serviceApiEnabled) return const [];
+    final response = await _dio.get(
+      '$_serviceBaseUrl/services/orders/me',
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    final payload = _servicePayload(response.data);
+    if (payload is List)
+      return payload
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+    return const [];
+  }
+
+  Future<void> updateServiceOrder(
+    int orderId,
+    String status, {
+    String? note,
+  }) async {
+    if (!serviceApiEnabled)
+      throw StateError(
+        'Xizmatlar API lokal serverga ulanmaguncha yopiq turadi.',
+      );
+    await _dio.patch(
+      '$_serviceBaseUrl/services/orders/$orderId/status',
+      data: {'status': status, if (note != null) 'note': note},
+      options: Options(headers: _serviceAuthHeaders),
+    );
+  }
+
+  Future<bool> createServiceOrder(
+    int servicePostId,
+    String description, {
+    String? address,
+    String? requestedFor,
+  }) async {
+    if (!serviceApiEnabled)
+      throw StateError(
+        'Xizmatlar API lokal serverga ulanmaguncha yopiq turadi.',
+      );
+    final response = await _dio.post(
+      '$_serviceBaseUrl/services/orders',
+      data: {
+        'service_post_id': servicePostId,
+        'description': description,
+        if (address?.trim().isNotEmpty == true) 'address': address!.trim(),
+        if (requestedFor?.trim().isNotEmpty == true)
+          'requested_for': requestedFor!.trim(),
+      },
+      options: Options(
+        headers: {
+          'Authorization': 'Bearer ${funcController.globalToken.value}',
+        },
+      ),
+    );
+    return response.statusCode == 200 || response.statusCode == 201;
+  }
+
+  Future<Map<String, dynamic>> fetchServiceProviderSummary(
+    int profileId,
+  ) async {
+    if (!serviceApiEnabled)
+      throw StateError(
+        'Xizmatlar API lokal serverga ulanmaguncha yopiq turadi.',
+      );
+    final response = await _dio.get(
+      '$_serviceBaseUrl/services/providers/$profileId',
+    );
+    final payload = _servicePayload(response.data);
+    if (payload is! Map)
+      throw const FormatException('Mutaxassis ma’lumoti noto‘g‘ri.');
+    return Map<String, dynamic>.from(payload);
+  }
+
+  Future<void> submitServiceReview(
+    int orderId,
+    int rating,
+    String comment,
+  ) async {
+    if (!serviceApiEnabled)
+      throw StateError(
+        'Xizmatlar API lokal serverga ulanmaguncha yopiq turadi.',
+      );
+    await _dio.post(
+      '$_serviceBaseUrl/services/orders/$orderId/review',
+      data: {
+        'rating': rating,
+        if (comment.trim().isNotEmpty) 'comment': comment.trim(),
+      },
+      options: Options(
+        headers: {
+          'Authorization': 'Bearer ${funcController.globalToken.value}',
+        },
+      ),
+    );
   }
 
   // Wishlistni olish
@@ -737,12 +1192,10 @@ class ApiController extends GetxController {
         ),
       );
       log(response.statusCode.toString());
-      log(response.data.toString());
-      debugPrint('API javobi wishlist: ${response.data}');
+      debugPrint('Wishlist so‘rovi bajarildi: ${response.statusCode}');
       if (response.statusCode == 200) {
         final List<dynamic> data = response.data['data'];
         debugPrint('Wishlist data length: ${data.length}');
-        debugPrint('Wishlist data: $data');
         funcController.wishList.value =
             data
                 .where((json) => json != null)
@@ -1002,13 +1455,16 @@ class ApiController extends GetxController {
     try {
       funcController.isLoading.value = true;
       final userId = funcController.userMe.value.data?.id;
-      String url = '$_baseUrl/resumes?user_id=$userId&page=$page&limit=$limit';
+      final query = <String, dynamic>{'page': page, 'limit': limit};
+      if (userId != null) query['user_id'] = userId;
       final response = await _dio.get(
-        url,
+        '$_baseUrl/resumes',
+        queryParameters: query,
         options: Options(
           headers: {
             'accept': '*/*',
-            'Authorization': 'Bearer ${funcController.globalToken.value}',
+            'Authorization':
+                'Bearer ${funcController.getToken()?.trim() ?? ''}',
           },
         ),
       );
@@ -1039,18 +1495,29 @@ class ApiController extends GetxController {
   }
 
   // Resume yaratish
-  Future<void> createResume({
+  Future<bool> createResume({
     required String title,
     required String content,
     required List<Map<String, dynamic>> education,
     required List<Map<String, dynamic>> experience,
+    bool isPublic = false,
     File? file,
   }) async {
     try {
       funcController.isLoading.value = true;
+      final token = funcController.getToken()?.trim() ?? '';
+      if (token.isEmpty) {
+        ShowToast.show(
+          'Kirish talab qilinadi',
+          'Rezyumeni saqlash uchun qayta kiring.',
+          3,
+          1,
+        );
+        return false;
+      }
       String? fileUrl;
       if (file != null) {
-        fileUrl = await uploadImage(file, funcController.globalToken.value);
+        fileUrl = await uploadImage(file, token);
         if (fileUrl == null) {
           ShowToast.show(
             'Xatolik'.tr,
@@ -1058,7 +1525,7 @@ class ApiController extends GetxController {
             3,
             1,
           );
-          return;
+          return false;
         }
       }
       final data = {
@@ -1066,6 +1533,7 @@ class ApiController extends GetxController {
         'content': content,
         'education': education,
         'experience': experience,
+        'is_public': isPublic,
         if (fileUrl != null) 'file_url': fileUrl,
       };
       final response = await _dio.post(
@@ -1074,7 +1542,7 @@ class ApiController extends GetxController {
         options: Options(
           headers: {
             'accept': '*/*',
-            'Authorization': 'Bearer ${funcController.globalToken.value}',
+            'Authorization': 'Bearer $token',
             'Content-Type': 'application/json',
           },
         ),
@@ -1087,17 +1555,39 @@ class ApiController extends GetxController {
           1,
         );
         await fetchMeResumes(page: 1); // Ro'yxatni yangilash
+        return true;
       } else {
         ShowToast.show(
           'Xatolik'.tr,
-          'Resume yaratishda xato: ${response.statusCode}',
+          _resumeErrorMessage(
+            response.data,
+            response.statusCode,
+            'Rezyume saqlanmadi',
+          ),
           3,
           1,
         );
+        return false;
       }
-    } catch (e) {
-      ShowToast.show('Xatolik'.tr, 'Resume yaratishda xato: $e', 3, 1);
+    } on DioException catch (e) {
+      ShowToast.show(
+        'Xatolik'.tr,
+        _resumeErrorMessage(
+          e.response?.data,
+          e.response?.statusCode,
+          e.response == null
+              ? 'Lokal serverga ulanib bo‘lmadi. Server ishlayotganini tekshiring.'
+              : 'Rezyume saqlanmadi',
+        ),
+        4,
+        1,
+      );
       debugPrint('createResume xatolik: $e');
+      return false;
+    } catch (e) {
+      ShowToast.show('Xatolik'.tr, 'Rezyume saqlanmadi.', 3, 1);
+      debugPrint('createResume xatolik: $e');
+      return false;
     } finally {
       funcController.isLoading.value = false;
     }
@@ -1141,22 +1631,33 @@ class ApiController extends GetxController {
   }
 
   // Resume yangilash
-  Future<void> updateResume({
+  Future<bool> updateResume({
     required int resumeId,
     required String title,
     required String content,
     required List<Map<String, dynamic>> education,
     required List<Map<String, dynamic>> experience,
+    bool isPublic = false,
     File? file,
   }) async {
     try {
       funcController.isLoading.value = true;
+      final token = funcController.getToken()?.trim() ?? '';
+      if (token.isEmpty) {
+        ShowToast.show(
+          'Kirish talab qilinadi',
+          'Rezyumeni yangilash uchun qayta kiring.',
+          3,
+          1,
+        );
+        return false;
+      }
       String? fileUrl;
       if (file != null) {
-        fileUrl = await uploadImage(file, funcController.globalToken.value);
+        fileUrl = await uploadImage(file, token);
         if (fileUrl == null) {
           ShowToast.show('Xatolik', 'Fayl yuklashda xato yuz berdi', 3, 1);
-          return;
+          return false;
         }
       }
 
@@ -1165,6 +1666,7 @@ class ApiController extends GetxController {
         'content': content,
         'education': education,
         'experience': experience,
+        'is_public': isPublic,
         if (fileUrl != null) 'file_url': fileUrl,
       };
       final response = await _dio.patch(
@@ -1173,7 +1675,7 @@ class ApiController extends GetxController {
         options: Options(
           headers: {
             'accept': '*/*',
-            'Authorization': 'Bearer ${funcController.globalToken.value}',
+            'Authorization': 'Bearer $token',
             'Content-Type': 'application/json',
           },
         ),
@@ -1181,22 +1683,46 @@ class ApiController extends GetxController {
       if (response.statusCode == 200) {
         ShowToast.show(
           'Muvaffaqiyatli',
-          'Resume muvaffaqiyatli yangilandi',
+          isPublic
+              ? 'Rezyume yangilandi va Ochiq holatga o‘tkazildi.'
+              : 'Rezyume yangilandi va Yopiq holatda saqlandi.',
           3,
           1,
         );
         await fetchMeResumes(page: 1); // Ro'yxatni yangilash
+        return true;
       } else {
         ShowToast.show(
           'Xatolik',
-          'Resume yangilashda xato: ${response.statusCode}',
+          _resumeErrorMessage(
+            response.data,
+            response.statusCode,
+            'Rezyume yangilanmadi',
+          ),
           3,
           1,
         );
+        return false;
       }
-    } catch (e) {
-      ShowToast.show('Xatolik', 'Resume yangilashda xato: $e', 3, 1);
+    } on DioException catch (e) {
+      ShowToast.show(
+        'Xatolik',
+        _resumeErrorMessage(
+          e.response?.data,
+          e.response?.statusCode,
+          e.response == null
+              ? 'Lokal serverga ulanib bo‘lmadi. Server ishlayotganini tekshiring.'
+              : 'Rezyume yangilanmadi',
+        ),
+        4,
+        1,
+      );
       debugPrint('updateResume xatolik: $e');
+      return false;
+    } catch (e) {
+      ShowToast.show('Xatolik', 'Rezyume yangilanmadi.', 3, 1);
+      debugPrint('updateResume xatolik: $e');
+      return false;
     } finally {
       funcController.isLoading.value = false;
     }
@@ -1217,7 +1743,7 @@ class ApiController extends GetxController {
             },
           ),
         );
-        debugPrint('Devices: ${response.data}');
+        debugPrint('Qurilmalar so‘rovi bajarildi: ${response.statusCode}');
         if (response.statusCode == 200 || response.statusCode == 201) {
           funcController.devicesModel.value = DevicesModel.fromJson(
             response.data,
@@ -1269,7 +1795,6 @@ class ApiController extends GetxController {
   }
 
   Future<void> loginDevice(id) async {
-    print('$_baseUrl/devices/$id/login');
     try {
       funcController.isLoading.value = true;
       await _dio.post(
@@ -1309,7 +1834,6 @@ class ApiController extends GetxController {
         ),
       );
       log(response.statusCode.toString());
-      log(response.data.toString());
       if (response.statusCode == 200) {
         await fetchDevices(); // Ro'yxatni yangilash
       }
@@ -1326,12 +1850,6 @@ class ApiController extends GetxController {
   ) async {
     try {
       funcController.isLoading.value = true;
-      print(
-        '$_baseUrl/applications?post_id=$postId&message=$message&resume_id=$resumeId',
-      );
-      print(
-        'data: {post_id: $postId, message: $message, resume_id: $resumeId}',
-      );
       final response = await _dio.post(
         '$_baseUrl/applications',
         data: {'post_id': postId, 'message': message, 'resume_id': resumeId},
@@ -1343,7 +1861,6 @@ class ApiController extends GetxController {
         ),
       );
       debugPrint(response.statusCode.toString());
-      debugPrint(response.data.toString());
       if (response.statusCode == 200 || response.statusCode == 201) {
         ShowToast.show(
           'Muvaffaqiyatli',
@@ -1380,7 +1897,7 @@ class ApiController extends GetxController {
           },
         ),
       );
-      debugPrint('API javobi notifications: ${response.data}');
+      debugPrint('Bildirishnomalar so‘rovi bajarildi: ${response.statusCode}');
       if (response.statusCode == 200) {
         return NotificationResponse.fromJson(response.data);
       } else {

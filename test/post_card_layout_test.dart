@@ -282,7 +282,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('9 000 000 – 14 000 000 UZS'), findsNWidgets(4));
+    expect(find.text('Oylik: 9 000 000 – 14 000 000 UZS'), findsNWidgets(4));
     expect(find.text('12 345 ko‘rish'), findsNWidgets(4));
     expect(find.text('Bugun'), findsOneWidget);
     expect(find.text('Kecha'), findsOneWidget);

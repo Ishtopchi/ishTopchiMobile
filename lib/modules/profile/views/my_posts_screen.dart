@@ -134,7 +134,7 @@ class MyPostsScreenState extends State<MyPostsScreen> {
                           actionIcon: const Icon(LucideIcons.circlePlus),
                           onAction: () {
                             Navigator.of(context).pop();
-                            funcController.setBarIndex(1);
+                            funcController.setBarIndex(2);
                           },
                         ),
                       );

@@ -1,8 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
+import '../../../core/services/show_toast.dart';
 import '../views/phone_screen.dart';
 
 class LoginController extends GetxController {
@@ -11,82 +13,48 @@ class LoginController extends GetxController {
   final ApiController _apiController = ApiController();
   final FuncController funcController = Get.put(FuncController());
 
-  Future<void> signInWithGoogle1() async {
-    isLoading.value = true;
-    final GoogleSignIn _googleSignIn = GoogleSignIn();
-    try {
-      // Google account tanlash
-      final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
-      if (googleUser == null) {
-        print('Google account tanlandi');
-        return; // User bekor qildi
-      }
-      //print cleint id ni konsolda chop etish
-      print('Client ID: ${_googleSignIn.clientId}');
-      print('Client ID: ${_googleSignIn.currentUser}');
-      print('Client ID: ${_googleSignIn.forceAccountName}');
-      print('Client ID: ${_googleSignIn.serverClientId}');
-
-      // Google auth ma'lumotlarini olish
-      final GoogleSignInAuthentication googleAuth =
-          await googleUser.authentication;
-      print('User email address: ${googleUser.email}');
-      print('User name: ${googleUser.displayName}');
-      await _apiController.sendGoogleIdToken(
-        googleAuth.idToken!,
-        'WEB',
-        googleUser.displayName ?? '',
-        funcController.fcmToken.value,
-        funcController.deviceId.value,
-        funcController.platform.value,
-        funcController.deviceName.value,
-      );
-    } catch (e) {
-      print('Google Sign-In error: $e');
-    }
-  }
-
   Future<void> signInWithGoogle() async {
+    if (isLoading.value) return;
     isLoading.value = true;
-    final GoogleSignIn _googleSignInIos = GoogleSignIn(
+    final isIOS = GetPlatform.isIOS;
+    const webClientId =
+        '331143083816-4rh26gtkt9d5f10t05i75udvnbhus85e.apps.googleusercontent.com';
+    const iosClientId =
+        '331143083816-kir3q80qqfi63k3ons61ak2sat8n8pdj.apps.googleusercontent.com';
+    final googleSignIn = GoogleSignIn(
       scopes: ['email', 'profile'],
-      clientId:
-          '331143083816-kir3q80qqfi63k3ons61ak2sat8n8pdj.apps.googleusercontent.com', // iOS Client ID
-      serverClientId:
-          '331143083816-kir3q80qqfi63k3ons61ak2sat8n8pdj.apps.googleusercontent.com', // Android Client ID
+      clientId: isIOS ? iosClientId : null,
+      serverClientId: isIOS ? iosClientId : webClientId,
     );
-    //final GoogleSignIn _googleSignInIos = GoogleSignIn();
     try {
-      // Google account tanlash
-      final GoogleSignInAccount? googleUser = await _googleSignInIos.signIn();
-      if (googleUser == null) {
-        print('Google account tanlandi');
-
-        return; // User bekor qildi
+      final googleUser = await googleSignIn.signIn();
+      if (googleUser == null) return;
+      final idToken = (await googleUser.authentication).idToken;
+      if (idToken == null || idToken.isEmpty) {
+        ShowToast.show(
+          'Xatolik'.tr,
+          'Google tasdiqlash tokenini qaytarmadi.'.tr,
+          3,
+          1,
+        );
+        return;
       }
-      //print cleint id ni konsolda chop etish
-      print('Client ID: ${_googleSignInIos.clientId}');
-      print('Current User: ${_googleSignInIos.currentUser}');
-      print('Force Account Name: ${_googleSignInIos.forceAccountName}');
-      print('Server Client Id: ${_googleSignInIos.serverClientId}');
-
-      // Google auth ma'lumotlarini olish
-      final GoogleSignInAuthentication googleAuth =
-          await googleUser.authentication;
-      print('User email address: ${googleUser.email}');
-      print('User name: ${googleUser.displayName}');
-      await _apiController.sendGoogleIdToken(
-        googleAuth.idToken!,
-        'IOS',
-        googleUser.displayName ?? '',
-        funcController.fcmToken.value,
-        funcController.deviceId.value,
-        funcController.platform.value,
-        funcController.deviceName.value,
+      await _apiController.sendGoogleIdToken(idToken, isIOS ? 'IOS' : 'WEB');
+    } on PlatformException catch (error) {
+      final message =
+          error.code == GoogleSignIn.kNetworkError
+              ? 'Google bilan bog‘lanib bo‘lmadi. Internetni tekshiring.'
+              : 'Google orqali kirish bajarilmadi (${error.code}).';
+      ShowToast.show('Xatolik'.tr, message.tr, 3, 1);
+    } catch (_) {
+      ShowToast.show(
+        'Xatolik'.tr,
+        'Google orqali kirish bajarilmadi.'.tr,
+        3,
+        1,
       );
-    } catch (e) {
+    } finally {
       isLoading.value = false;
-      print('Google Sign-In error: $e');
     }
   }
 
@@ -107,12 +75,6 @@ class LoginController extends GetxController {
           AppleIDAuthorizationScopes.fullName,
         ],
       );
-      // Apple'dan kelgan ma'lumotlarni logda ko'rish
-      print("Apple User ID: ${credential.userIdentifier}");
-      print("Apple Email: ${credential.email}");
-      print(
-        "Apple Full Name: ${credential.givenName} ${credential.familyName}",
-      );
       var fullName =
           '${credential.givenName ?? ''} ${credential.familyName ?? ''}';
       if (credential.identityToken != null) {
@@ -129,7 +91,7 @@ class LoginController extends GetxController {
         print("Apple Sign-In: identityToken null qaytdi!");
       }
     } catch (e) {
-      print("Apple Sign-In error: $e");
+      print('Apple orqali kirishda xatolik yuz berdi.');
     } finally {
       isLoading.value = false;
     }

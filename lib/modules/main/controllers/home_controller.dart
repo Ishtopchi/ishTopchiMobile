@@ -3,6 +3,10 @@ import 'package:dio/dio.dart';
 
 class HomeController extends GetxController {
   final Dio _dio = Dio();
+  static const String _apiBaseUrl = String.fromEnvironment(
+    'ISHTOPCHI_API_BASE_URL',
+    defaultValue: 'https://ishtopchi.uz/api',
+  );
 
   final RxList posts = [].obs;
   final RxBool isLoading = false.obs;
@@ -34,7 +38,7 @@ class HomeController extends GetxController {
 
     try {
       final response = await _dio.get(
-        'https://ishtopchi.uz/api/posts',
+        '$_apiBaseUrl/posts',
         queryParameters: {'page': page, 'limit': limit, 'search': searchQuery},
       );
 

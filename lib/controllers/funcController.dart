@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:device_info_plus/device_info_plus.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart' hide Data;
@@ -18,6 +19,8 @@ class FuncController extends GetxController {
   final GetStorage storage = GetStorage();
 
   final barIndex = 0.obs;
+  final RxBool serviceSearchMode = false.obs;
+  final serviceListingsRevision = 0.obs;
   final RxString globalToken = ''.obs;
   final RxString otpToken = ''.obs;
   final RxString fcmToken = ''.obs;
@@ -51,6 +54,8 @@ class FuncController extends GetxController {
   final RxnInt selectedDistrict = RxnInt(); // null boshlang‘ich qiymat
   final RxnInt selectedCategory = RxnInt(); // null boshlang‘ich qiymat
   final RxnString jobType = RxnString(); // null boshlang‘ich qiymat
+  /// Qidiruv lentasining bosh filtri: ALL, FULL_TIME, SERVICE, DAILY, REMOTE.
+  final RxString mainFeedFilter = 'ALL'.obs;
   final RxnString employmentType = RxnString(); // null boshlang‘ich qiymat
   final RxnString sortPrice = RxnString(); // null boshlang‘ich qiymat
   // Standart koʻrinish — roʻyxat. Katak koʻrinishi yuqoridagi
@@ -61,6 +66,68 @@ class FuncController extends GetxController {
 
   final RxnString minPrice = RxnString(); // Yangi: Narxdan
   final RxnString maxPrice = RxnString(); // Yangi: Narxgacha
+  final RxnString serviceAvailability = RxnString();
+  final RxInt serviceExperienceMin = 0.obs;
+  final RxString serviceSort = 'newest'.obs;
+  final RxnDouble serviceLatitude = RxnDouble();
+  final RxnDouble serviceLongitude = RxnDouble();
+  final RxInt serviceRadiusKm = 25.obs;
+  final RxBool nearbySearchEnabled = false.obs;
+
+  final List<Worker> _filterWorkers = <Worker>[];
+
+  @override
+  void onInit() {
+    super.onInit();
+    _restoreSavedFeedFilters();
+    _filterWorkers.addAll([
+      ever<String>(mainFeedFilter, (value) => storage.write('feed_filter', value)),
+      ever<int?>(selectedRegion, (value) => _storeNullable('feed_region', value)),
+      ever<int?>(selectedDistrict, (value) => _storeNullable('feed_district', value)),
+      ever<int?>(selectedCategory, (value) => _storeNullable('feed_category', value)),
+      ever<String?>(jobType, (value) => _storeNullable('feed_job_type', value)),
+      ever<String?>(employmentType, (value) => _storeNullable('feed_employment', value)),
+      ever<String?>(serviceAvailability, (value) => _storeNullable('feed_service_availability', value)),
+    ]);
+  }
+
+  void _restoreSavedFeedFilters() {
+    final feedFilter = storage.read('feed_filter');
+    if (feedFilter is String &&
+        const {'ALL', 'FULL_TIME', 'SERVICE', 'DAILY', 'REMOTE'}.contains(feedFilter)) {
+      mainFeedFilter.value = feedFilter;
+    }
+    selectedRegion.value = _storedInt('feed_region');
+    selectedDistrict.value = _storedInt('feed_district');
+    selectedCategory.value = _storedInt('feed_category');
+    final storedJobType = storage.read('feed_job_type');
+    if (storedJobType is String) jobType.value = storedJobType;
+    final employment = storage.read('feed_employment');
+    if (employment is String) employmentType.value = employment;
+    final availability = storage.read('feed_service_availability');
+    if (availability is String) serviceAvailability.value = availability;
+  }
+
+  int? _storedInt(String key) {
+    final value = storage.read(key);
+    return value is int ? value : int.tryParse(value?.toString() ?? '');
+  }
+
+  void _storeNullable(String key, Object? value) {
+    if (value == null) {
+      storage.remove(key);
+    } else {
+      storage.write(key, value);
+    }
+  }
+
+  @override
+  void onClose() {
+    for (final worker in _filterWorkers) {
+      worker.dispose();
+    }
+    super.onClose();
+  }
 
   //save language
   void saveLanguage(String language) {
@@ -74,7 +141,7 @@ class FuncController extends GetxController {
   }
 
   void setBarIndex(int index) {
-    if (index >= 0 && index < 4) {
+    if (index >= 0 && index < 5) {
       barIndex.value = index;
     } else {
       print('Noto‘g‘ri index: $index');
@@ -97,15 +164,15 @@ class FuncController extends GetxController {
         deviceId.value = iosInfo.identifierForVendor ?? 'Noma’lum';
         platform.value = 'iOS';
       }
-      print(
-        'Qurilma ma’lumotlari: deviceName=${deviceName.value}, deviceModel=${deviceModel.value}, deviceId=${deviceId.value}, platform=${platform.value}',
-      );
+      print('Qurilma ma’lumotlari olindi.');
     } catch (e) {
       print('Qurilma ma’lumotlarini olishda xato: $e');
     }
   }
 
   Future<void> checkAndHandleDevice() async {
+    // Brauzer preview qurilmani mobil hisobga bog‘lashni boshlamasin.
+    if (kIsWeb) return;
     try {
       await fetchDeviceInfo();
       if (deviceId.value.isEmpty) {
@@ -129,9 +196,7 @@ class FuncController extends GetxController {
       );
 
       if (matchingDevice != null && matchingDevice.id != null) {
-        print(
-          'Qurilma topildi: deviceId=${matchingDevice.deviceId}, id=${matchingDevice.id}, login amali bajarilmoqda',
-        );
+        print('Ushbu qurilma hisobga ulangan.');
         await apiController.loginDevice(matchingDevice.id!);
       } else {
         print('Qurilma topilmadi, yangi qurilma yaratilmoqda');
@@ -183,23 +248,29 @@ class FuncController extends GetxController {
   }
 
   String? getToken() {
-    final token = storage.read('token') ?? '';
-    globalToken.value = token; // Har doim globalToken ni yangilash
+    final storedToken = storage.read('token');
+    final token =
+        storedToken is String && storedToken.trim().isNotEmpty
+            ? storedToken.trim()
+            : globalToken.value.trim();
+    // Web sessiyasida storage hali o‘qilmagan bo‘lsa, OTP kirishida
+    // xotiraga olingan amaldagi tokenni bo‘sh qiymat bilan almashtirmaymiz.
+    if (token.isNotEmpty && storedToken != token) {
+      storage.write('token', token);
+    }
+    globalToken.value = token;
     hasToken.value =
         token.isNotEmpty; // saveToken/deleteToken bilan bir xil holatda tursin
     return token;
   }
 
-  /// Log the current FCM token (useful for debugging and testing)
+  /// Log only whether an FCM token is available; never print the token itself.
   void logFcmToken() {
-    print('═' * 80);
     if (fcmToken.value.isNotEmpty) {
-      print('Token: ${fcmToken.value}');
+      debugPrint('FCM token is initialized.');
     } else {
-      print('⚠️ No FCM token available yet');
+      debugPrint('FCM token is not available yet.');
     }
-    print('═' * 80);
-    print('\n');
   }
 
   Future<void> deleteToken() async {
@@ -214,6 +285,13 @@ class FuncController extends GetxController {
     selectedRegion.value = null;
     selectedDistrict.value = null;
     selectedCategory.value = null;
+    serviceAvailability.value = null;
+    serviceExperienceMin.value = 0;
+    serviceSort.value = 'newest';
+    serviceLatitude.value = null;
+    serviceLongitude.value = null;
+    serviceRadiusKm.value = 25;
+    nearbySearchEnabled.value = false;
     employmentType.value = null;
     sortPrice.value = null;
     minPrice.value = null;

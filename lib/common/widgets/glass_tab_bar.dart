@@ -464,6 +464,8 @@ class _TabButtonState extends State<_TabButton> {
   @override
   Widget build(BuildContext context) {
     final label = widget.spec.label.tr;
+    final primaryAction = widget.spec.label == 'E’lon qo‘shish';
+    final primaryColor = Theme.of(context).colorScheme.primary;
 
     // Ichki belgi va yozuv alohida oʻqilmaydi — bitta "tugma" boʻlib
     // eshitiladi. Bosish amali shu yerda beriladi, chunki
@@ -494,18 +496,41 @@ class _TabButtonState extends State<_TabButton> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   // Tanlanganda belgi qalinroq variantiga yumshoq oʻtadi.
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 200),
-                    child: Icon(
-                      widget.selected
-                          ? widget.spec.activeIcon
-                          : widget.spec.icon,
-                      key: ValueKey(widget.selected),
-                      size: 22,
-                      color: color,
+                  if (primaryAction)
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: primaryColor,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: primaryColor.withValues(alpha: .30),
+                            blurRadius: 12,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        widget.spec.icon,
+                        size: 22,
+                        color: Colors.white,
+                      ),
+                    )
+                  else
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 200),
+                      child: Icon(
+                        widget.selected
+                            ? widget.spec.activeIcon
+                            : widget.spec.icon,
+                        key: ValueKey(widget.selected),
+                        size: 22,
+                        color: color,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 3),
+                  SizedBox(height: primaryAction ? 2 : 3),
                   // Tor ekranda yozuv qisqartirilmaydi, biroz kichrayadi —
                   // Apple panelidagi kabi.
                   Padding(

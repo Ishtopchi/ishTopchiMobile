@@ -4,7 +4,7 @@ import '../../controllers/theme_controller.dart';
 
 /// Ilovaning rang palitrasi.
 ///
-/// Yorugʻ mavzu `assets/logo.png` dagi brend navy'si (`#0A2A66`) atrofida
+/// Yorugʻ mavzu `assets/logo.jpg` dagi brend navy'si (`#0A2A66`) atrofida
 /// qurilgan. Qorongʻi mavzu esa **neytral**: fon va yuzalar qoraga yaqin
 /// kulranglar, koʻk faqat urgʻu sifatida qoladi. Koʻk fon qorongʻi
 /// rejimda ogʻir koʻrinardi va tungi foydalanishga notoʻgʻri edi.
