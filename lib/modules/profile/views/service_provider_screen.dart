@@ -29,6 +29,7 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
   bool availabilityUpdating = false;
   bool addingService = false;
   bool showServiceForm = false;
+  int? editingServiceId;
   bool hasSavedProfile = false;
   bool authenticationRequired = false;
   String? error;
@@ -95,10 +96,12 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       if (data != null) {
         profile = data;
         hasSavedProfile = data['id'] != null;
-        specialty.text = '${data['specialty'] ?? ''}';
-        bio.text = '${data['bio'] ?? ''}';
-        years.text = '${data['experience_years'] ?? 0}';
-        address.text = '${data['service_address'] ?? ''}';
+        if (!showServiceForm) {
+          specialty.text = '${data['specialty'] ?? ''}';
+          bio.text = '${data['bio'] ?? ''}';
+          years.text = '${data['experience_years'] ?? 0}';
+          address.text = '${data['service_address'] ?? ''}';
+        }
       }
       final listings = await api.fetchMyServiceListings();
       if (!mounted) return;
@@ -118,25 +121,25 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     if (mounted) Get.offAllNamed('/login');
   }
 
-  Future<void> _save() async {
-    if (saving) return;
+  Future<bool> _save() async {
+    if (saving) return false;
     final token = func.getToken()?.trim() ?? '';
     if (token.isEmpty) {
       setState(() {
         authenticationRequired = true;
         error = 'Kirish muddati tugagan. Profilni saqlash uchun qayta kiring.';
       });
-      return;
+      return false;
     }
     if (specialty.text.trim().isEmpty) {
       setState(() => error = 'Mutaxassislikni kiriting.');
-      return;
+      return false;
     }
     final experience = int.tryParse(years.text.trim());
     if (years.text.trim().isNotEmpty &&
         (experience == null || experience < 0 || experience > 80)) {
       setState(() => error = 'Tajriba yilini 0 dan 80 gacha kiriting.');
-      return;
+      return false;
     }
     setState(() {
       saving = true;
@@ -156,20 +159,22 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       // Ba'zi API javoblari saqlangan profilni qaytaradi-yu, id maydonini
       // bermaydi. PATCH muvaffaqiyatli tugagan bo'lsa profil saqlangan.
       hasSavedProfile = true;
-      if (mounted) {
-        setState(() => successMessage = 'Xizmat profilingiz saqlandi.');
-      }
+      return true;
     } catch (e) {
       if (mounted) {
         final message = _errorMessage(e, 'Xizmat profilini saqlab bo‘lmadi.');
         setState(() => error = message);
       }
+      return false;
+    } finally {
+      if (mounted) setState(() => saving = false);
     }
-    if (mounted) setState(() => saving = false);
   }
 
   Future<void> _addServiceListing() async {
-    if (addingService || !profileSaved || serviceListings.length >= 2) return;
+    if (addingService ||
+        (editingServiceId == null && serviceListings.length >= 2))
+      return;
     final name = serviceName.text.trim();
     if (name.isEmpty) {
       setState(() => error = 'Xizmat nomini kiriting.');
@@ -183,8 +188,21 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       });
       return;
     }
-    final description = profile?['bio']?.toString().trim() ?? '';
-    final districtId = int.tryParse('${profile?['district_id'] ?? ''}') ??
+    final description = bio.text.trim();
+    final experience = int.tryParse(years.text.trim());
+    if (specialty.text.trim().isEmpty ||
+        description.isEmpty ||
+        experience == null ||
+        experience < 0 ||
+        experience > 80 ||
+        address.text.trim().isEmpty) {
+      setState(
+        () => error = 'Mutaxassislik, tavsif, tajriba va manzilni to‘ldiring.',
+      );
+      return;
+    }
+    final districtId =
+        int.tryParse('${profile?['district_id'] ?? ''}') ??
         func.userMe.value.data?.district?.id;
     setState(() {
       addingService = true;
@@ -192,29 +210,68 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       successMessage = null;
     });
     try {
-      final created = await api.createPost(
-        {
-          'post_type': 'SERVICE',
+      if (!profileSaved && !await _save()) return;
+      final content = '$description\n\nManzil: ${address.text.trim()}';
+      if (editingServiceId != null) {
+        await api.updateServiceListing(editingServiceId!, {
           'title': name,
-          'content': description.isEmpty ? name : description,
-          'service_custom_category': name,
-          'service_price_type': 'NEGOTIABLE',
-          'is_open': true,
+          'content': content,
+          'service_custom_category': specialty.text.trim(),
+          'service_experience_years': experience,
           if (districtId != null) 'district_id': districtId,
-        },
-        token,
-        useServiceApi: true,
-      );
-      if (!mounted || !created) return;
+        });
+      } else {
+        final created = await api.createPost(
+          {
+            'post_type': 'SERVICE',
+            'title': name,
+            'content': content,
+            'service_custom_category': specialty.text.trim(),
+            'service_experience_years': experience,
+            'service_price_type': 'NEGOTIABLE',
+            'is_open': true,
+            if (districtId != null) 'district_id': districtId,
+          },
+          token,
+          useServiceApi: true,
+        );
+        if (!mounted || !created) return;
+      }
       serviceName.clear();
       setState(() {
         showServiceForm = false;
-        successMessage = 'Xizmat qo‘shildi va tasdiqlashga yuborildi.';
+        editingServiceId = null;
+        successMessage =
+            'Xizmatingiz adminga yuborildi. Odatda 10 daqiqa ichida ko‘rib chiqiladi.';
       });
       await _load();
+    } catch (e) {
+      if (mounted)
+        setState(() => error = _errorMessage(e, 'Xizmatni saqlab bo‘lmadi.'));
     } finally {
       if (mounted) setState(() => addingService = false);
     }
+  }
+
+  void _editService(Data listing) {
+    final parts = (listing.content ?? '').split('\n\nManzil: ');
+    setState(() {
+      editingServiceId = listing.id;
+      serviceName.text = listing.title ?? '';
+      specialty.text =
+          listing.serviceCustomCategory ??
+          profile?['specialty']?.toString() ??
+          '';
+      bio.text = parts.first;
+      address.text =
+          parts.length > 1
+              ? parts.last
+              : profile?['service_address']?.toString() ?? '';
+      years.text =
+          '${listing.serviceExperienceYears ?? profile?['experience_years'] ?? 0}';
+      showServiceForm = true;
+      error = null;
+    });
   }
 
   Future<void> _setListingAvailability(Data listing, String value) async {
@@ -384,105 +441,105 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                           label: const Text('Qayta kirish'),
                         ),
                       ),
-                    _sectionTitle('Professional profil'),
-                    TextField(
-                      controller: specialty,
-                      enabled: enabled,
-                      decoration: const InputDecoration(
-                        labelText: 'Mutaxassislik',
-                        hintText: 'Masalan, santexnik',
-                      ),
+                    Row(
+                      children: [
+                        _sectionTitle('Xizmatlarim'),
+                        const Spacer(),
+                        Text('${serviceListings.length} / 2'),
+                      ],
                     ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: bio,
-                      enabled: enabled,
-                      maxLines: 4,
-                      decoration: const InputDecoration(
-                        labelText: 'O‘zingiz haqingizda',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: years,
-                      enabled: enabled,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Tajriba (yil)',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: address,
-                      enabled: enabled,
-                      decoration: const InputDecoration(
-                        labelText: 'Xizmat ko‘rsatish manzili',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    FilledButton.icon(
-                      onPressed: enabled && !saving ? _save : null,
-                      icon: const Icon(LucideIcons.save),
-                      label: Text(saving ? 'Saqlanmoqda…' : 'Profilni saqlash'),
-                    ),
-                    const SizedBox(height: 22),
-                    if (profileSaved) ...[
-                      Row(
-                        children: [
-                          _sectionTitle('Xizmatlarim'),
-                          const Spacer(),
-                          Text('${serviceListings.length} / 2'),
-                        ],
-                      ),
-                      for (final listing in serviceListings)
-                        _serviceSwitch(listing, enabled),
-                      if (showServiceForm && serviceListings.length < 2) ...[
-                        TextField(
-                          controller: serviceName,
-                          enabled: !addingService,
-                          maxLength: 80,
-                          decoration: const InputDecoration(
-                            labelText: 'Xizmat nomi',
-                            hintText: 'Masalan, pol isitish tizimini o‘rnatish',
-                          ),
+                    for (final listing in serviceListings)
+                      _serviceSwitch(listing, enabled),
+                    if (!showServiceForm && serviceListings.length < 2)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed:
+                              enabled
+                                  ? () => setState(() {
+                                    editingServiceId = null;
+                                    serviceName.clear();
+                                    showServiceForm = true;
+                                  })
+                                  : null,
+                          icon: const Icon(LucideIcons.plus),
+                          label: const Text('Xizmat qo‘shish'),
                         ),
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            FilledButton(
-                              onPressed:
-                                  enabled && !addingService
-                                      ? _addServiceListing
-                                      : null,
-                              child: Text(
-                                addingService ? 'Saqlanmoqda…' : 'Saqlash',
-                              ),
-                            ),
-                            TextButton(
-                              onPressed:
-                                  addingService
-                                      ? null
-                                      : () {
-                                        setState(() => showServiceForm = false);
-                                      },
-                              child: const Text('Bekor qilish'),
-                            ),
-                          ],
+                      ),
+                    if (showServiceForm) ...[
+                      const SizedBox(height: 18),
+                      _sectionTitle(
+                        editingServiceId == null
+                            ? 'Yangi xizmat'
+                            : 'Xizmatni tahrirlash',
+                      ),
+                      TextField(
+                        controller: serviceName,
+                        maxLength: 80,
+                        enabled: enabled && !addingService,
+                        decoration: const InputDecoration(
+                          labelText: 'Xizmat nomi',
                         ),
-                      ] else if (serviceListings.length < 2)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: OutlinedButton.icon(
-                            onPressed:
-                                enabled && !loading
-                                    ? () =>
-                                        setState(() => showServiceForm = true)
-                                    : null,
-                            icon: const Icon(LucideIcons.plus),
-                            label: const Text('Xizmat qo‘shish'),
-                          ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: specialty,
+                        enabled: enabled,
+                        maxLength: 120,
+                        decoration: const InputDecoration(
+                          labelText: 'Mutaxassislik',
+                          hintText: 'Masalan, santexnik',
                         ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: bio,
+                        enabled: enabled,
+                        maxLines: 4,
+                        maxLength: 3000,
+                        decoration: const InputDecoration(
+                          labelText: 'O‘zingiz haqingizda',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: years,
+                        enabled: enabled,
+                        keyboardType: TextInputType.number,
+                        maxLength: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'Tajriba (yil)',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: address,
+                        enabled: enabled,
+                        maxLength: 200,
+                        decoration: const InputDecoration(
+                          labelText: 'Xizmat ko‘rsatish manzili',
+                        ),
+                      ),
                       const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed:
+                            enabled && !saving && !addingService
+                                ? _addServiceListing
+                                : null,
+                        icon: const Icon(LucideIcons.save),
+                        label: Text(
+                          addingService || saving
+                              ? 'Saqlanmoqda…'
+                              : 'Xizmatni saqlash',
+                        ),
+                      ),
+                      TextButton(
+                        onPressed:
+                            addingService
+                                ? null
+                                : () => setState(() => showServiceForm = false),
+                        child: const Text('Bekor qilish'),
+                      ),
                     ],
                     const SizedBox(height: 22),
                     Row(
@@ -522,26 +579,38 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     final active = listing.serviceAvailability == 'AVAILABLE';
     final busy = listing.serviceAvailability == 'BUSY';
     return Card(
-      child: SwitchListTile(
-        secondary: const Icon(LucideIcons.wrench),
-        title: Text(listing.title ?? 'Xizmat'),
-        subtitle: Text(
-          !approved
-              ? _serviceListingStatus(listing.status)
-              : busy
-              ? 'Faol buyurtma bor'
-              : active
-              ? 'Asosiy va Qidiruvda ko‘rinadi'
-              : 'O‘chirilgan',
-        ),
-        value: active,
-        onChanged:
-            approved && enabled && !busy && !availabilityUpdating
-                ? (value) => _setListingAvailability(
-                  listing,
-                  value ? 'AVAILABLE' : 'INACTIVE',
-                )
-                : null,
+      child: Column(
+        children: [
+          SwitchListTile(
+            secondary: const Icon(LucideIcons.wrench),
+            title: Text(listing.title ?? 'Xizmat'),
+            subtitle: Text(
+              !approved
+                  ? _serviceListingStatus(listing.status)
+                  : busy
+                  ? 'Faol buyurtma bor'
+                  : active
+                  ? 'Asosiy va Qidiruvda ko‘rinadi'
+                  : 'O‘chirilgan',
+            ),
+            value: active,
+            onChanged:
+                approved && enabled && !busy && !availabilityUpdating
+                    ? (value) => _setListingAvailability(
+                      listing,
+                      value ? 'AVAILABLE' : 'INACTIVE',
+                    )
+                    : null,
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: enabled ? () => _editService(listing) : null,
+              icon: const Icon(LucideIcons.pencil, size: 17),
+              label: const Text('Tahrirlash'),
+            ),
+          ),
+        ],
       ),
     );
   }

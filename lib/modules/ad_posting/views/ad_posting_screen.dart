@@ -779,10 +779,11 @@ class _AdPostingScreenState extends State<AdPostingScreen>
           children: [
             IconButton(
               tooltip: 'Orqaga'.tr,
-              onPressed: () => setState(() {
-                controller.isMapReady.value = false;
-                _step = 0;
-              }),
+              onPressed:
+                  () => setState(() {
+                    controller.isMapReady.value = false;
+                    _step = 0;
+                  }),
               icon: const Icon(LucideIcons.arrowLeft),
             ),
             Expanded(
@@ -1346,7 +1347,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
           leading: const Icon(LucideIcons.mapPinOff),
           title: Text('Xarita yuklanmadi'.tr),
           subtitle: Text(
-            'Joriy joylashuvingizni oling yoki koordinatalarni kiriting.'.tr,
+            'Xaritani qayta yuklang yoki joriy joylashuvingizni tanlang.'.tr,
           ),
           trailing: IconButton(
             tooltip: 'Qayta yuklash'.tr,
@@ -1416,7 +1417,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                                 },
                                 userAgentPackageName: 'torex.top.ishtopchi',
                                 tileProvider: NetworkTileProvider(
-                                  headers: const {
+                                  headers: {
                                     'User-Agent':
                                         'IshTopchi (+https://ishtopchi.uz)',
                                   },
@@ -1513,26 +1514,9 @@ class _AdPostingScreenState extends State<AdPostingScreen>
             icon: const Icon(LucideIcons.locate),
             label: Text('Joriy joylashuv'.tr),
           ),
-          TextButton.icon(
-            onPressed: _enterCoordinates,
-            icon: const Icon(LucideIcons.mapPin),
-            label: Text('Koordinatalar'.tr),
-          ),
+          const SizedBox(width: 8),
+          Text('Xaritaga bosib joyni belgilang'),
         ],
-      ),
-      ValueListenableBuilder<TextEditingValue>(
-        valueListenable: controller.latitudeController,
-        builder:
-            (_, _, _) => ValueListenableBuilder<TextEditingValue>(
-              valueListenable: controller.longitudeController,
-              builder: (_, _, _) {
-                final point = controller.coordinates;
-                if (point == null) return const SizedBox.shrink();
-                return Text(
-                  '${'Tanlangan joy'.tr}: ${point.latitude.toStringAsFixed(5)}, ${point.longitude.toStringAsFixed(5)}',
-                );
-              },
-            ),
       ),
     ],
   );
@@ -1544,64 +1528,6 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     _locationFieldKey.currentState?.didChange(
       controller.coordinates.toString(),
     );
-  }
-
-  Future<void> _enterCoordinates() async {
-    final key = GlobalKey<FormState>();
-    LatLng? point;
-    final selected = await showDialog<LatLng>(
-      context: context,
-      builder:
-          (context) => AlertDialog(
-            title: Text('Joylashuv koordinatalari'.tr),
-            content: Form(
-              key: key,
-              child: TextFormField(
-                initialValue:
-                    controller.coordinates == null
-                        ? null
-                        : '${controller.coordinates!.latitude}, ${controller.coordinates!.longitude}',
-                decoration: const InputDecoration(hintText: '40.528, 70.942'),
-                validator: (value) {
-                  point = null;
-                  final parts =
-                      value?.trim().split(RegExp(r'[,;\s]+')) ?? const [];
-                  final lat =
-                      parts.length == 2 ? double.tryParse(parts.first) : null;
-                  final lng =
-                      parts.length == 2 ? double.tryParse(parts.last) : null;
-                  if (lat == null ||
-                      lng == null ||
-                      !lat.isFinite ||
-                      !lng.isFinite ||
-                      lat.abs() > 90 ||
-                      lng.abs() > 180) {
-                    return 'Kenglik va uzunlikni kiriting.'.tr;
-                  }
-                  point = LatLng(lat, lng);
-                  return null;
-                },
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text('Bekor qilish'.tr),
-              ),
-              FilledButton(
-                onPressed: () {
-                  if (key.currentState?.validate() == true) {
-                    Navigator.of(context).pop(point);
-                  }
-                },
-                child: Text('Joyni tanlash'.tr),
-              ),
-            ],
-          ),
-    );
-    if (!mounted || selected == null) return;
-    controller.updateLocation(selected, _moveMap);
-    _locationFieldKey.currentState?.didChange(selected.toString());
   }
 
   Widget _buildTextField(
@@ -1620,6 +1546,16 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     key: fieldKey,
     controller: controller,
     maxLines: maxLines,
+    maxLength:
+        keyboardType == TextInputType.phone
+            ? 25
+            : keyboardType == TextInputType.emailAddress
+            ? 254
+            : keyboardType == TextInputType.number
+            ? 20
+            : maxLines > 1
+            ? 5000
+            : 120,
     keyboardType: keyboardType,
     inputFormatters: inputFormatters,
     style: Theme.of(context).textTheme.bodyMedium,

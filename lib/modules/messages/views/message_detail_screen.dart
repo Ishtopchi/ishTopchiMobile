@@ -31,6 +31,8 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
   late final int? _currentUserId;
   late final dynamic _currentUser;
   bool _isLoading = true;
+  bool _initializing = true;
+  bool _profileUnavailable = false;
   bool _listenersRegistered = false;
   bool _isSending = false;
   int? _editingMessageId; // Tahrirlanayotgan xabar ID si
@@ -44,10 +46,26 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
       Navigator.of(context).pop();
       return;
     }
-    _currentUserId = _funcController.userMe.value.data!.id;
-    _currentUser = _funcController.userMe.value.data!;
-    _otherUser = _room.user1.id == _currentUserId ? _room.user2 : _room.user1;
+    _initializeRoom();
+  }
 
+  Future<void> _initializeRoom() async {
+    if (_funcController.userMe.value.data == null) {
+      await _apiController.getMe();
+    }
+    if (!mounted) return;
+    final user = _funcController.userMe.value.data;
+    if (user == null) {
+      setState(() {
+        _profileUnavailable = true;
+        _initializing = false;
+      });
+      return;
+    }
+    _currentUserId = user.id;
+    _currentUser = user;
+    _otherUser = _room.user1.id == user.id ? _room.user2 : _room.user1;
+    setState(() => _initializing = false);
     _setupSocketConnection();
     _loadMessages();
   }
@@ -259,6 +277,26 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_initializing) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_profileUnavailable) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Chat')),
+        body: Center(
+          child: TextButton(
+            onPressed: () {
+              setState(() {
+                _initializing = true;
+                _profileUnavailable = false;
+              });
+              _initializeRoom();
+            },
+            child: const Text('Qayta urinish'),
+          ),
+        ),
+      );
+    }
     return _buildChatScreen(context);
   }
 

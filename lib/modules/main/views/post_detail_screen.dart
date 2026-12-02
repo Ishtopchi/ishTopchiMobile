@@ -9,12 +9,14 @@ import 'package:latlong2/latlong.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 import '../../../core/utils/breakpoints.dart';
 import '../../../common/widgets/app_ui.dart';
 import '../../../config/theme/app_colors.dart';
 import '../../../config/theme/app_dimensions.dart';
 import '../../../config/theme/app_theme.dart';
+import '../../../config/routes/app_routes.dart';
 import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
 import '../../../controllers/theme_controller.dart';
@@ -231,9 +233,7 @@ class _PostDetailScreenState extends State<PostDetailScreen>
 
             return SingleChildScrollView(
               controller: scrollController,
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom,
-              ),
+              padding: const EdgeInsets.only(bottom: 8),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -360,7 +360,10 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                       );
                     }
                     return SizedBox(
-                      height: MediaQuery.of(context).size.height * 0.35,
+                      height: (funcController.resumes.length * 96.0 + 44).clamp(
+                        132.0,
+                        260.0,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -442,6 +445,7 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                   TextField(
                     key: messageFieldKey,
                     controller: messageController,
+                    maxLength: 2000,
                     maxLines: 3,
                     textInputAction: TextInputAction.done,
                     onTap: () {
@@ -485,12 +489,15 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                         );
                         return;
                       }
-                      Navigator.of(context, rootNavigator: true).pop();
-                      await apiController.createApplication(
+                      final roomId = await apiController.createApplication(
                         postId,
                         messageController.text,
                         selectedResumeId.value,
                       );
+                      if (!context.mounted || roomId == null) return;
+                      Navigator.of(context, rootNavigator: true).pop();
+                      final room = await apiController.fetchChatRoom(roomId);
+                      Get.toNamed(AppRoutes.messagesDetail, arguments: room);
                     },
                   ),
                 ],
@@ -533,6 +540,46 @@ class _PostDetailScreenState extends State<PostDetailScreen>
       // Fallback for other formats
       return phone.replaceAll(RegExp(r'\d'), '*');
     }
+  }
+
+  Future<void> _showPhoneActions(BuildContext context, String rawPhone) async {
+    final phone = rawPhone.replaceAll(RegExp(r'[^\d+]'), '');
+    if (phone.isEmpty) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      builder:
+          (sheetContext) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(LucideIcons.phone),
+                  title: const Text('Qo‘ng‘iroq qilish'),
+                  subtitle: Text(rawPhone),
+                  onTap: () async {
+                    Navigator.of(sheetContext).pop();
+                    try {
+                      await launchUrl(
+                        Uri(scheme: 'tel', path: phone),
+                        mode: LaunchMode.externalApplication,
+                      );
+                    } catch (_) {
+                      Get.snackbar('Xatolik', 'Telefon ilovasi ochilmadi');
+                    }
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(LucideIcons.copy),
+                  title: const Text('Raqamni nusxalash'),
+                  onTap: () async {
+                    await Clipboard.setData(ClipboardData(text: phone));
+                    if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+                  },
+                ),
+              ],
+            ),
+          ),
+    );
   }
 
   void _moveMap(LatLng point, double zoom) => mapController.animateTo(
@@ -769,17 +816,10 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                                 : _maskPhoneNumber(widget.post.phoneNumber!),
                         onTap: () async {
                           if (funcController.globalToken.value.isNotEmpty) {
-                            final url = Uri.parse(
-                              'tel:${widget.post.phoneNumber}',
+                            await _showPhoneActions(
+                              context,
+                              widget.post.phoneNumber!,
                             );
-                            if (await canLaunchUrl(url)) {
-                              await launchUrl(url);
-                            } else {
-                              Get.snackbar(
-                                'Xato'.tr,
-                                'Qo‘ng‘iroq qilib bo‘lmadi'.tr,
-                              );
-                            }
                           } else {
                             _showLoginPromptDialog(context);
                           }
@@ -815,7 +855,7 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                                     : 'Murojaat qilish'.tr,
                             leading: const Icon(LucideIcons.send),
                             filled: true,
-                            onPressed: () {
+                            onPressed: () async {
                               if (funcController.globalToken.value.isNotEmpty) {
                                 if (widget.post.postType == 'SERVICE') {
                                   _showServiceOrderDialog(
@@ -823,11 +863,30 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                                     widget.post.id!.toInt(),
                                   );
                                 } else {
-                                  _showApplicationDialog(
-                                    context,
-                                    apiController,
-                                    widget.post.id!,
-                                  );
+                                  try {
+                                    final room = await apiController
+                                        .findChatForPost(widget.post.id!);
+                                    if (!context.mounted) return;
+                                    if (room != null) {
+                                      Get.toNamed(
+                                        AppRoutes.messagesDetail,
+                                        arguments: room,
+                                      );
+                                    } else {
+                                      _showApplicationDialog(
+                                        context,
+                                        apiController,
+                                        widget.post.id!,
+                                      );
+                                    }
+                                  } catch (_) {
+                                    if (context.mounted) {
+                                      Get.snackbar(
+                                        'Xatolik',
+                                        'Suhbat tekshirilmadi. Qayta urinib ko‘ring.',
+                                      );
+                                    }
+                                  }
                                 }
                               } else {
                                 _showLoginPromptDialog(context);
@@ -979,7 +1038,7 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                                           userAgentPackageName:
                                               'torex.top.ishtopchi',
                                           tileProvider: NetworkTileProvider(
-                                            headers: const {
+                                            headers: {
                                               'User-Agent':
                                                   'IshTopchi/1.1.3 (+https://ishtopchi.uz)',
                                             },
@@ -1044,11 +1103,12 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                                           source: const Text(
                                             'OpenStreetMap contributors',
                                           ),
-                                          onTap: () => launchUrl(
-                                            Uri.parse(
-                                              'https://www.openstreetmap.org/copyright',
-                                            ),
-                                          ),
+                                          onTap:
+                                              () => launchUrl(
+                                                Uri.parse(
+                                                  'https://www.openstreetmap.org/copyright',
+                                                ),
+                                              ),
                                         ),
                                       ],
                                     ),

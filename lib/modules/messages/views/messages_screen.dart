@@ -37,20 +37,23 @@ class MessagesScreen extends GetView<MessagesController> {
       }
 
       final currentUserId = funcController.userMe.value.data?.id ?? 0;
-      final postOwnerRooms =
-          controller.chatRoomsModel.value!.data.postOwnerRooms;
-      final applicationRooms =
-          controller.chatRoomsModel.value!.data.applicationRooms;
-
-      // Check if both lists are empty
-      if (postOwnerRooms.isEmpty && applicationRooms.isEmpty) {
+      final data = controller.chatRoomsModel.value!.data;
+      final conversations = <({dynamic room, String subject})>[
+        for (final group in data.postOwnerRooms)
+          for (final room in group.chatRooms)
+            (room: room, subject: group.post.title ?? 'E’lon'),
+        for (final room in data.applicationRooms)
+          (room: room, subject: room.application.post.title ?? 'E’lon'),
+        for (final room in data.otherRooms)
+          (room: room, subject: room.application?.post.title ?? 'Suhbat'),
+      ];
+      conversations.sort(
+        (a, b) =>
+            (b.room.updatedAt as String).compareTo(a.room.updatedAt as String),
+      );
+      if (conversations.isEmpty) {
         return _buildEmptyState();
       }
-
-      // Kirish animatsiyasi uchun umumiy hisoblagich: ikkala roʻyxat
-      // bir butun ketma-ketlik boʻlib chiqadi.
-      var index = 0;
-
       return ListView(
         // Oxirgi suhbat pastki suzuvchi panel ostida qolmasin.
         padding: EdgeInsets.fromLTRB(
@@ -60,30 +63,12 @@ class MessagesScreen extends GetView<MessagesController> {
           24 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
-          if (postOwnerRooms.isNotEmpty) ...[
-            _SectionLabel(text: 'Post Owner Rooms'.tr),
-            const SizedBox(height: 10),
-            ...postOwnerRooms.map(
-              (room) => AppReveal(
-                delay: AppReveal.step(index++),
-                child: _PostOwnerRoomCard(room: room),
-              ),
+          for (final conversation in conversations)
+            _ConversationTile(
+              room: conversation.room,
+              subject: conversation.subject,
+              currentUserId: currentUserId,
             ),
-          ],
-          if (applicationRooms.isNotEmpty) ...[
-            if (postOwnerRooms.isNotEmpty) const SizedBox(height: 22),
-            _SectionLabel(text: 'Application Rooms'.tr),
-            const SizedBox(height: 10),
-            ...applicationRooms.map(
-              (room) => AppReveal(
-                delay: AppReveal.step(index++),
-                child: _ApplicationRoomCard(
-                  room: room,
-                  currentUserId: currentUserId,
-                ),
-              ),
-            ),
-          ],
         ],
       );
     });
@@ -94,10 +79,52 @@ class MessagesScreen extends GetView<MessagesController> {
       icon: LucideIcons.messageSquare,
       title: "Hozircha xabarlar yo'q".tr,
       message: "Xabarlar bo'lishi uchun e'lonlarga ariza yuboring".tr,
-      actionLabel: "Asosiy sahifaga o'tish".tr,
-      actionIcon: const Icon(LucideIcons.house),
-      //onTap: () => Get.toNamed(AppRoutes.main),
-      onAction: () => funcController.setBarIndex(0),
+    );
+  }
+}
+
+class _ConversationTile extends StatelessWidget {
+  const _ConversationTile({
+    required this.room,
+    required this.subject,
+    required this.currentUserId,
+  });
+
+  final dynamic room;
+  final String subject;
+  final int currentUserId;
+
+  @override
+  Widget build(BuildContext context) {
+    final User other = room.user1.id == currentUserId ? room.user2 : room.user1;
+    final name = '${other.firstName ?? ''} ${other.lastName ?? ''}'.trim();
+    final colors = Theme.of(context).colorScheme;
+    final preview = (room.application?.message as String?)?.trim() ?? '';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: ListTile(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        tileColor: colors.surfaceContainer,
+        leading: CircleAvatar(
+          backgroundColor: colors.primary.withValues(alpha: 0.12),
+          child: Text(name.isEmpty ? '?' : name[0].toUpperCase()),
+        ),
+        title: Text(
+          name.isEmpty ? 'Foydalanuvchi' : name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text(
+          preview.isEmpty ? subject : '$subject · $preview',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: Text(
+          formatChatTime(room.updatedAt as String),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        onTap: () => Get.toNamed(AppRoutes.messagesDetail, arguments: room),
+      ),
     );
   }
 }

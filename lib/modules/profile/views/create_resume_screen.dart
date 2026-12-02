@@ -85,6 +85,7 @@ class _CreateResumeScreenState extends State<CreateResumeScreen> {
                 hint: 'O‘zingiz haqingizda qisqacha...'.tr,
                 controller: contentController,
                 maxLines: 4,
+                maxLength: 5000,
                 onChanged:
                     (value) => controller.contentController.value = value,
               ),
@@ -145,6 +146,7 @@ class _CreateResumeScreenState extends State<CreateResumeScreen> {
                           ),
                           _buildField(
                             label: 'Muassasa'.tr,
+                            maxLength: 160,
                             controller: TextEditingController(
                               text: entry.value.institution,
                             ),
@@ -153,6 +155,7 @@ class _CreateResumeScreenState extends State<CreateResumeScreen> {
                           ),
                           _buildField(
                             label: 'Davri (masalan, 2018-2022)'.tr,
+                            maxLength: 50,
                             controller: TextEditingController(
                               text: entry.value.period,
                             ),
@@ -195,6 +198,7 @@ class _CreateResumeScreenState extends State<CreateResumeScreen> {
                           ),
                           _buildField(
                             label: 'Kompaniya'.tr,
+                            maxLength: 160,
                             controller: TextEditingController(
                               text: entry.value.company,
                             ),
@@ -202,6 +206,7 @@ class _CreateResumeScreenState extends State<CreateResumeScreen> {
                           ),
                           _buildField(
                             label: 'Davri (masalan, 2022-Hozir)'.tr,
+                            maxLength: 50,
                             controller: TextEditingController(
                               text: entry.value.period,
                             ),
@@ -210,6 +215,7 @@ class _CreateResumeScreenState extends State<CreateResumeScreen> {
                           _buildField(
                             label: 'Tavsif'.tr,
                             maxLines: 3,
+                            maxLength: 1000,
                             controller: TextEditingController(
                               text: entry.value.description,
                             ),
@@ -263,12 +269,14 @@ class _CreateResumeScreenState extends State<CreateResumeScreen> {
     String? hint,
     IconData? icon,
     int maxLines = 1,
+    int maxLength = 120,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: TextField(
         controller: controller,
         maxLines: maxLines,
+        maxLength: maxLength,
         style: Theme.of(context).textTheme.bodyMedium,
         onChanged: onChanged,
         decoration: InputDecoration(

@@ -119,7 +119,8 @@ class _MainScreenState extends State<MainScreen> {
             if (!showBell && !showRefresh) return const SizedBox.shrink();
             return IconButton(
               icon: Icon(showBell ? LucideIcons.bell : LucideIcons.refreshCw),
-              tooltip: showBell ? 'Bildirishnomalar'.tr : 'Xabarlarni yangilash'.tr,
+              tooltip:
+                  showBell ? 'Bildirishnomalar'.tr : 'Xabarlarni yangilash'.tr,
               onPressed: () {
                 if (showBell) {
                   Get.toNamed('/notifications');
@@ -167,7 +168,12 @@ class _MainScreenState extends State<MainScreen> {
         () => GlassTabBar(
           tabs: _tabs,
           currentIndex: funcController.barIndex.value,
-          onSelect: funcController.setBarIndex,
+          onSelect: (index) {
+            funcController.setBarIndex(index);
+            if (index == 3 && Get.isRegistered<MessagesController>()) {
+              Get.find<MessagesController>().fetchMessages();
+            }
+          },
         ),
       ),
     );

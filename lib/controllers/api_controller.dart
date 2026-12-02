@@ -256,6 +256,33 @@ class ApiController extends GetxController {
     }
   }
 
+  Future<String> requestPhoneLink(String phone) async {
+    final response = await _dio.post(
+      '$_baseUrl/otp-based-auth/link-phone/request',
+      data: {'phoneNumber': phone},
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    final body = response.data;
+    final fingerprint = body is Map ? body['data'] : body;
+    if (fingerprint is! String || fingerprint.isEmpty) {
+      throw const FormatException('Tasdiqlash so‘rovi qaytmadi.');
+    }
+    return fingerprint;
+  }
+
+  Future<void> confirmPhoneLink(
+    String phone,
+    String code,
+    String fingerprint,
+  ) async {
+    await _dio.post(
+      '$_baseUrl/otp-based-auth/link-phone/confirm',
+      data: {'phone_number': phone, 'otp': code, 'fingerprint': fingerprint},
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    await getMe();
+  }
+
   Future<void> getMe() async {
     try {
       final response = await _dio.get(
@@ -993,6 +1020,15 @@ class ApiController extends GetxController {
     }
   }
 
+  Future<void> updateServiceListing(int id, Map<String, dynamic> data) async {
+    if (!serviceApiEnabled) throw StateError('Xizmatlar hozir mavjud emas.');
+    await _dio.patch(
+      '$_serviceBaseUrl/posts/$id',
+      data: data,
+      options: Options(headers: _serviceAuthHeaders),
+    );
+  }
+
   dynamic _servicePayload(dynamic responseData) {
     if (responseData is Map && responseData.containsKey('data')) {
       return responseData['data'];
@@ -1219,10 +1255,14 @@ class ApiController extends GetxController {
     }
   }
 
-  Future<ChatRooms> fetchChatRooms({int page = 1, int limit = 10}) async {
+  Future<ChatRooms> fetchChatRooms({
+    int page = 1,
+    int limit = 100,
+    int? postId,
+  }) async {
     try {
       final response = await _dio.get(
-        '$_baseUrl/chat-rooms?page=$page&limit=$limit',
+        '$_baseUrl/chat-rooms?page=$page&limit=$limit${postId == null ? '' : '&post_id=$postId'}',
         options: Options(
           headers: {
             'accept': 'application/json',
@@ -1241,6 +1281,37 @@ class ApiController extends GetxController {
       ShowToast.show('Xatolik', 'Chat rooms olishda xato yuz berdi', 3, 1);
       rethrow;
     }
+  }
+
+  Future<OtherRoom?> findChatForPost(int postId) async {
+    final rooms = (await fetchChatRooms(postId: postId)).data;
+    for (final room in rooms.applicationRooms) {
+      if (room.application.post.id == postId) {
+        return OtherRoom(
+          id: room.id,
+          user1: room.user1,
+          user2: room.user2,
+          application: room.application,
+          createdAt: room.createdAt,
+          updatedAt: room.updatedAt,
+          isApplicantRejected: room.isApplicantRejected,
+        );
+      }
+    }
+    return null;
+  }
+
+  Future<OtherRoom> fetchChatRoom(int roomId) async {
+    final response = await _dio.get(
+      '$_baseUrl/chat-rooms/$roomId',
+      options: Options(
+        headers: {
+          'accept': 'application/json',
+          'Authorization': 'Bearer ${funcController.globalToken.value}',
+        },
+      ),
+    );
+    return OtherRoom.fromJson(response.data['data']);
   }
 
   // Chat room xabarlarini olish
@@ -1843,13 +1914,12 @@ class ApiController extends GetxController {
   }
 
   //murojaat qilish ===============================================================================
-  Future<void> createApplication(
+  Future<int?> createApplication(
     int postId,
     String message,
     int resumeId,
   ) async {
     try {
-      funcController.isLoading.value = true;
       final response = await _dio.post(
         '$_baseUrl/applications',
         data: {'post_id': postId, 'message': message, 'resume_id': resumeId},
@@ -1868,6 +1938,7 @@ class ApiController extends GetxController {
           2,
           1,
         );
+        return (response.data['data']?['chat_room_id'] as num?)?.toInt();
       } else {
         ShowToast.show(
           'Xatolik',
@@ -1876,10 +1947,18 @@ class ApiController extends GetxController {
           1,
         );
       }
+    } on DioException catch (e) {
+      final message =
+          e.response?.data is Map
+              ? e.response?.data['message']?.toString()
+              : null;
+      ShowToast.show('Xatolik', message ?? 'Murojaat yuborilmadi', 3, 1);
+      debugPrint('createApplication xatolik: $e');
     } catch (e) {
-      ShowToast.show('Xatolik', 'Murojaat oldin yuborilgan', 3, 1);
+      ShowToast.show('Xatolik', 'Murojaat yuborilmadi', 3, 1);
       debugPrint('createApplication xatolik: $e');
     }
+    return null;
   }
 
   // Notifications

@@ -57,6 +57,8 @@ class Data implements PostInterface {
   String? postType;
   @override
   String? serviceAvailability;
+  int? serviceExperienceYears;
+  String? serviceCustomCategory;
   @override
   String? createdAt;
   @override
@@ -111,6 +113,8 @@ class Data implements PostInterface {
     employmentType = json['employment_type'];
     postType = json['post_type'] ?? 'JOB';
     serviceAvailability = json['service_availability'];
+    serviceExperienceYears = json['service_experience_years'];
+    serviceCustomCategory = json['service_custom_category'];
     createdAt = json['created_at'];
     updatedAt = json['updated_at'];
     user = json['user'] != null ? User.fromJson(json['user']) : null;

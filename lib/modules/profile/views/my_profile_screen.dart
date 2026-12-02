@@ -13,6 +13,7 @@ import 'edit_profile_screen.dart';
 import 'privacy_screen.dart';
 import 'my_resumes_screen.dart';
 import 'service_provider_screen.dart';
+import 'phone_link_dialog.dart';
 
 /// Foydalanuvchining oʻz profili: statistika va maʼlumotlar.
 class MyProfileScreen extends StatefulWidget {
@@ -498,7 +499,15 @@ class MyProfileScreenState extends State<MyProfileScreen> {
             subtitle: _phoneNumber(user),
             onTap:
                 () =>
-                    _showContactDialog('Telefon raqam'.tr, _phoneNumber(user)),
+                    _phoneNumber(user) == 'Kiritilmagan'.tr
+                        ? showDialog<void>(
+                          context: context,
+                          builder: (_) => const PhoneLinkDialog(),
+                        )
+                        : _showContactDialog(
+                          'Telefon raqam'.tr,
+                          _phoneNumber(user),
+                        ),
           ),
         ),
         AppReveal(
