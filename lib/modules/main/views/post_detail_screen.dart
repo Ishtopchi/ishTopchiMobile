@@ -231,7 +231,10 @@ class _PostDetailScreenState extends State<PostDetailScreen>
             final theme = Theme.of(context);
             final colors = theme.colorScheme;
 
-            return SingleChildScrollView(
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+              Flexible(child: SingleChildScrollView(
               controller: scrollController,
               padding: const EdgeInsets.only(bottom: 8),
               child: Column(
@@ -471,9 +474,12 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                       hintText: 'Murojaat matnini kiriting...'.tr,
                     ),
                   ),
-                  const SizedBox(height: 18),
-                  // Tugmalar
-                  _DialogActions(
+                 ],
+               ),
+             )),
+             const SizedBox(height: 12),
+             // Yuborish tugmasi klaviatura ochilganda ham ko‘rinadi.
+             _DialogActions(
                     cancelLabel: 'Bekor qilish'.tr,
                     onCancel:
                         () => Navigator.of(context, rootNavigator: true).pop(),
@@ -499,9 +505,8 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                       final room = await apiController.fetchChatRoom(roomId);
                       Get.toNamed(AppRoutes.messagesDetail, arguments: room);
                     },
-                  ),
-                ],
-              ),
+                   ),
+             ],
             );
           },
         ),
@@ -1213,17 +1218,24 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                   return;
                 }
                 try {
-                  final success = await apiController.createServiceOrder(
+                  final roomId = await apiController.createServiceOrder(
                     servicePostId,
                     description.text.trim(),
                     address: address.text,
                   );
-                  if (!success) return;
                   Get.back();
                   Get.snackbar(
                     'Buyurtma yuborildi'.tr,
-                    'Mutaxassis javob berganda bildirishnoma olasiz'.tr,
+                    'Suhbat Chatlar bo‘limida davom etadi'.tr,
                   );
+                  if (roomId != null) {
+                    try {
+                      final room = await apiController.fetchChatRoom(roomId);
+                      Get.toNamed(AppRoutes.messagesDetail, arguments: room);
+                    } catch (_) {
+                      // Buyurtma saqlangan; suhbatni Chatlar bo‘limidan ochish mumkin.
+                    }
+                  }
                 } catch (e) {
                   Get.snackbar('Buyurtma yuborilmadi'.tr, e.toString());
                 }
@@ -1345,7 +1357,8 @@ class _DialogShell extends StatelessWidget {
     if (maxHeightFactor != null) {
       content = ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: media.size.height * maxHeightFactor!,
+          maxHeight: (media.size.height - media.viewInsets.bottom - 48)
+              .clamp(180.0, media.size.height * maxHeightFactor!),
         ),
         child: content,
       );

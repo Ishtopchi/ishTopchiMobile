@@ -59,6 +59,8 @@ class Data implements PostInterface {
   String? serviceAvailability;
   int? serviceExperienceYears;
   String? serviceCustomCategory;
+  String? serviceScope;
+  int? serviceRegionId;
   @override
   String? createdAt;
   @override
@@ -115,6 +117,8 @@ class Data implements PostInterface {
     serviceAvailability = json['service_availability'];
     serviceExperienceYears = json['service_experience_years'];
     serviceCustomCategory = json['service_custom_category'];
+    serviceScope = json['service_scope'];
+    serviceRegionId = json['service_region_id'];
     createdAt = json['created_at'];
     updatedAt = json['updated_at'];
     user = json['user'] != null ? User.fromJson(json['user']) : null;
@@ -147,6 +151,8 @@ class Data implements PostInterface {
     data['employment_type'] = employmentType;
     data['post_type'] = postType;
     data['service_availability'] = serviceAvailability;
+    data['service_scope'] = serviceScope;
+    data['service_region_id'] = serviceRegionId;
     data['created_at'] = createdAt;
     data['updated_at'] = updatedAt;
     if (user != null) {

@@ -955,10 +955,16 @@ class _MainContentState extends State<MainContent> {
                                   district['id'] == selectedDistrictId,
                             )
                             .firstOrNull;
-                final districtName =
-                    selectedDistrict?['name']?.toString() ??
-                    funcController.userMe.value.data?.district?.name ??
-                    'Viloyat'.tr;
+                final selectedRegionId = funcController.selectedRegion.value;
+                final selectedRegion = funcController.regions.where(
+                  (region) => region['id'] == selectedRegionId,
+                ).firstOrNull;
+                final districtName = selectedRegionId == -1
+                    ? 'Butun O‘zbekiston'
+                    : selectedDistrict?['name']?.toString() ??
+                        (selectedRegionId != null
+                            ? 'Butun ${selectedRegion?['name'] ?? 'viloyat'}'
+                            : funcController.userMe.value.data?.district?.name ?? 'Viloyat'.tr);
 
                 return Row(
                   children: [
@@ -1397,8 +1403,12 @@ class _MainContentState extends State<MainContent> {
     return _buildDropdown<int>(
       label: 'Viloyat'.tr,
       value: funcController.selectedRegion.value,
-      items:
-          funcController.regions
+      items: [
+          const DropdownMenuItem<int>(
+            value: -1,
+            child: Text('Butun O‘zbekiston'),
+          ),
+          ...funcController.regions
               .map(
                 (region) => DropdownMenuItem<int>(
                   value: region['id'] as int,
@@ -1406,19 +1416,17 @@ class _MainContentState extends State<MainContent> {
                 ),
               )
               .toList(),
+      ],
       onChanged: (value) async {
         if (value != null) {
           funcController.selectedRegion.value = value;
           funcController.districts.clear();
           funcController.selectedDistrict.value = null;
+          if (value == -1) return;
           funcController.isLoadingDistricts.value = true;
           final districts = await apiController.fetchDistricts(value);
           funcController.districts.assignAll(districts);
           funcController.isLoadingDistricts.value = false;
-          if (districts.isNotEmpty) {
-            funcController.selectedDistrict.value =
-                districts.first['id'] as int;
-          }
         }
       },
       validator:
@@ -1427,11 +1435,18 @@ class _MainContentState extends State<MainContent> {
   }
 
   Widget _buildDistrictDropdown() {
+    if (funcController.selectedRegion.value == -1) {
+      return const SizedBox.shrink();
+    }
     return _buildDropdown<int>(
       label: 'Shahar/Tuman'.tr,
-      value: funcController.selectedDistrict.value,
-      items:
-          funcController.districts
+      value: funcController.selectedDistrict.value ?? -1,
+      items: [
+          const DropdownMenuItem<int>(
+            value: -1,
+            child: Text('Butun viloyat'),
+          ),
+          ...funcController.districts
               .map(
                 (district) => DropdownMenuItem<int>(
                   value: district['id'] as int,
@@ -1439,14 +1454,13 @@ class _MainContentState extends State<MainContent> {
                 ),
               )
               .toList(),
+      ],
       onChanged: (value) {
         if (value != null) {
-          funcController.selectedDistrict.value = value;
+          funcController.selectedDistrict.value = value == -1 ? null : value;
         }
       },
-      validator:
-          (value) =>
-              value == null ? 'Iltimos, shahar/tumanni tanlang'.tr : null,
+      validator: (_) => null,
     );
   }
 

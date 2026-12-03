@@ -10,6 +10,7 @@ import '../../../controllers/socket_service.dart';
 import '../../../core/models/chat_rooms.dart';
 import '../../../core/services/show_toast.dart';
 import '../../../controllers/funcController.dart';
+import '../../profile/views/service_provider_screen.dart';
 
 class MessageDetailScreen extends StatefulWidget {
   const MessageDetailScreen({super.key});
@@ -35,6 +36,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
   bool _profileUnavailable = false;
   bool _listenersRegistered = false;
   bool _isSending = false;
+  Map<String, dynamic>? _serviceOrder;
   int? _editingMessageId; // Tahrirlanayotgan xabar ID si
 
   @override
@@ -68,6 +70,70 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
     setState(() => _initializing = false);
     _setupSocketConnection();
     _loadMessages();
+    _loadServiceOrder();
+  }
+
+  Future<void> _loadServiceOrder() async {
+    try {
+      final orders = await _apiController.fetchMyServiceOrders();
+      if (!mounted) return;
+      final matching = orders.where((order) =>
+          int.tryParse('${order['chat_room_id'] ?? ''}') == _room.id).toList();
+      setState(() => _serviceOrder = matching.isEmpty ? null : matching.first);
+    } catch (_) {
+      // Oddiy suhbat xizmat API mavjud bo‘lmasa ham ishlaydi.
+    }
+  }
+
+  Future<void> _changeServiceOrder(String status) async {
+    final id = _serviceOrder?['id'];
+    if (id is! int) return;
+    try {
+      await _apiController.updateServiceOrder(id, status);
+      await _loadServiceOrder();
+    } catch (_) {
+      Get.snackbar('Xatolik', 'Buyurtma holatini yangilab bo‘lmadi.');
+    }
+  }
+
+  Widget _serviceOrderBanner(BuildContext context) {
+    final order = _serviceOrder!;
+    final status = '${order['status'] ?? ''}';
+    final provider = (order['provider'] as Map?)?['user'] as Map?;
+    final isProvider = provider?['id'] == _currentUserId;
+    String? action;
+    String? next;
+    if (isProvider && status == 'NEW') {
+      action = 'Qabul qilish'; next = 'ACCEPTED';
+    } else if (isProvider && ['ACCEPTED', 'IN_PROGRESS'].contains(status)) {
+      action = 'Bajarildi'; next = 'AWAITING_CUSTOMER_CONFIRMATION';
+    } else if (!isProvider && status == 'AWAITING_CUSTOMER_CONFIRMATION') {
+      action = 'Yakunlanganini tasdiqlash'; next = 'COMPLETED';
+    }
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Xizmat: ${order['service_post']?['title'] ?? ''}',
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelLarge),
+          Text(status == 'AWAITING_CUSTOMER_CONFIRMATION'
+              ? 'Mijoz tasdig‘i kutilmoqda'
+              : status == 'COMPLETED' ? 'Yakunlandi'
+              : status == 'ACCEPTED' ? 'Qabul qilindi'
+              : status == 'NEW' ? 'Yangi buyurtma' : status),
+          if (action != null)
+            Align(alignment: Alignment.centerRight,
+              child: TextButton(onPressed: () => _changeServiceOrder(next!),
+                child: Text(action))),
+          if (status == 'COMPLETED')
+            Align(alignment: Alignment.centerRight,
+              child: TextButton(onPressed: () => Get.to(() => const ServiceProviderScreen()),
+                child: const Text('Baholash va buyurtma tafsilotlari'))),
+        ]),
+      ),
+    );
   }
 
   void _setupSocketConnection() {
@@ -307,7 +373,9 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
 
     return AppBar(
       titleSpacing: 4,
-      title: Row(
+      title: InkWell(
+        onTap: _showOtherUserProfile,
+        child: Row(
         children: [
           CircleAvatar(
             radius: 18,
@@ -332,8 +400,37 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
             ),
           ),
         ],
+        ),
       ),
     );
+  }
+
+  Future<void> _showOtherUserProfile() async {
+    try {
+      final profile = await _apiController.fetchPublicProfile(_otherUser.id);
+      if (!mounted) return;
+      final district = profile['district'] as Map?;
+      final region = district?['region'] as Map?;
+      final extended = profile['show_extended_profile'] == true;
+      showDialog<void>(context: context, builder: (context) => AlertDialog(
+        title: Text('${profile['first_name'] ?? ''} ${profile['last_name'] ?? ''}'.trim()),
+        content: Column(mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(profile['verified'] == true ? 'Tasdiqlangan akkaunt' : 'Akkaunt'),
+            if (district != null) Text('Hudud: ${district['name']}, ${region?['name'] ?? ''}'),
+            if (extended && profile['contact_email'] != null)
+              Text('Email: ${profile['contact_email']}'),
+            if (extended && profile['birth_date'] != null)
+              Text('Tug‘ilgan sana: ${profile['birth_date']}'),
+            if (extended && profile['gender'] != null)
+              Text('Jins: ${profile['gender']}'),
+          ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(context),
+          child: const Text('Yopish'))],
+      ));
+    } catch (_) {
+      Get.snackbar('Xatolik', 'Suhbatdosh profilini ochib bo‘lmadi.');
+    }
   }
 
   Widget _buildBody(BuildContext context) {
@@ -352,6 +449,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
 
     return Column(
       children: [
+        if (_serviceOrder != null) _serviceOrderBanner(context),
         Expanded(
           child: ListView.builder(
             controller: _scrollController,

@@ -32,6 +32,9 @@ class _PhoneLinkDialogState extends State<PhoneLinkDialog> {
     if (exception is DioException) {
       final body = exception.response?.data;
       final text = body is Map ? body['message'] : null;
+      if (text == 'PHONE_NUMBER_NOT_AVAILABLE') {
+        return 'Bu raqamga Telegram orqali kod yuborib bo‘lmadi. Telegram akkauntingiz raqamini tekshiring yoki boshqa raqam kiriting.';
+      }
       if (text is String && text.isNotEmpty) return text;
       if (exception.response?.statusCode == 429) {
         return 'Ko‘p kod so‘raldi. Birozdan keyin qayta urinib ko‘ring.';

@@ -6,6 +6,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../common/widgets/app_ui.dart';
 import '../../../config/theme/app_theme.dart';
 import '../../../controllers/theme_controller.dart';
+import '../../../controllers/api_controller.dart';
+import '../../../controllers/funcController.dart';
 
 /// Ilova sozlamalari.
 class SettingsScreen extends StatefulWidget {
@@ -20,6 +22,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late ThemeController themeController;
   late ProfileController profileController;
   bool _notificationsEnabled = true;
+  bool _extendedProfile = false;
+  bool _savingVisibility = false;
   String _selectedLanguage = 'uz';
 
   /// Tanlanadigan tillar.
@@ -35,6 +39,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
     themeController = Get.find<ThemeController>();
     profileController = Get.find<ProfileController>();
     _loadSettings();
+    _loadVisibility();
+  }
+
+  Future<void> _loadVisibility() async {
+    final api = Get.find<ApiController>();
+    await api.getMe();
+    if (mounted) setState(() {
+      _extendedProfile = Get.find<FuncController>()
+          .userMe.value.data?.showExtendedProfile ?? false;
+    });
+  }
+
+  Future<void> _setVisibility(bool value) async {
+    if (_savingVisibility) return;
+    setState(() => _savingVisibility = true);
+    try {
+      await Get.find<ApiController>().updateProfileVisibility(value);
+      if (mounted) setState(() => _extendedProfile = value);
+    } catch (_) {
+      Get.snackbar('Xatolik', 'Profil ko‘rinishini saqlab bo‘lmadi.');
+    } finally {
+      if (mounted) setState(() => _savingVisibility = false);
+    }
   }
 
   void _loadSettings() {
@@ -127,6 +154,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 AppSectionLabel(text: 'Hisob'.tr),
+                AppTile(
+                  icon: LucideIcons.userRound,
+                  title: 'Kengaytirilgan profil',
+                  subtitle: 'Suhbatdoshlarga email, tug‘ilgan sana va jinsni ko‘rsatish',
+                  trailing: Switch(
+                    value: _extendedProfile,
+                    onChanged: _savingVisibility ? null : _setVisibility,
+                  ),
+                ),
                 AppReveal(
                   delay: const Duration(milliseconds: 145),
                   child: AppTile(

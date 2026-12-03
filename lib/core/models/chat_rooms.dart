@@ -59,6 +59,7 @@ class PostOwnerRoom {
 
 class ChatRoom {
   final int id;
+  final String? lastMessage;
   final User user1;
   final User user2;
   final Application application;
@@ -68,6 +69,7 @@ class ChatRoom {
 
   ChatRoom({
     required this.id,
+    this.lastMessage,
     required this.user1,
     required this.user2,
     required this.application,
@@ -79,6 +81,7 @@ class ChatRoom {
   factory ChatRoom.fromJson(Map<String, dynamic> json) {
     return ChatRoom(
       id: json['id'],
+      lastMessage: json['last_message']?.toString(),
       user1: User.fromJson(json['user1']),
       user2: User.fromJson(json['user2']),
       application: Application.fromJson(json['application']),
@@ -91,6 +94,7 @@ class ChatRoom {
 
 class ApplicationRoom {
   final int id;
+  final String? lastMessage;
   final User user1;
   final User user2;
   final Application application;
@@ -100,6 +104,7 @@ class ApplicationRoom {
 
   ApplicationRoom({
     required this.id,
+    this.lastMessage,
     required this.user1,
     required this.user2,
     required this.application,
@@ -111,6 +116,7 @@ class ApplicationRoom {
   factory ApplicationRoom.fromJson(Map<String, dynamic> json) {
     return ApplicationRoom(
       id: json['id'],
+      lastMessage: json['last_message']?.toString(),
       user1: User.fromJson(json['user1']),
       user2: User.fromJson(json['user2']),
       application: Application.fromJson(json['application']),
@@ -123,6 +129,7 @@ class ApplicationRoom {
 
 class OtherRoom {
   final int id;
+  final String? lastMessage;
   final User user1;
   final User user2;
   final Application? application;
@@ -132,6 +139,7 @@ class OtherRoom {
 
   OtherRoom({
     required this.id,
+    this.lastMessage,
     required this.user1,
     required this.user2,
     this.application,
@@ -143,6 +151,7 @@ class OtherRoom {
   factory OtherRoom.fromJson(Map<String, dynamic> json) {
     return OtherRoom(
       id: json['id'],
+      lastMessage: json['last_message']?.toString(),
       user1: User.fromJson(json['user1']),
       user2: User.fromJson(json['user2']),
       application:

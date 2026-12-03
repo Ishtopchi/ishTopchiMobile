@@ -27,6 +27,7 @@ class Data {
   String? birthDate;
   String? gender;
   bool? verified;
+  bool? showExtendedProfile;
   bool? isBlocked;
   String? role;
   District? district;
@@ -64,6 +65,7 @@ class Data {
     birthDate = json['birth_date'];
     gender = json['gender'];
     verified = json['verified'];
+    showExtendedProfile = json['show_extended_profile'];
     isBlocked = json['is_blocked'];
     role = json['role'];
     district =
@@ -95,6 +97,7 @@ class Data {
     data['birth_date'] = birthDate;
     data['gender'] = gender;
     data['verified'] = verified;
+    data['show_extended_profile'] = showExtendedProfile;
     data['is_blocked'] = isBlocked;
     data['role'] = role;
     if (district != null) {

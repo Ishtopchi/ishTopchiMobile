@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
 import '../../../core/models/post_model.dart';
+import '../../../config/routes/app_routes.dart';
 
 class ServiceProviderScreen extends StatefulWidget {
   const ServiceProviderScreen({super.key});
@@ -21,6 +22,11 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
   final years = TextEditingController();
   final address = TextEditingController();
   final serviceName = TextEditingController();
+  List<Map<String, dynamic>> regions = [];
+  List<Map<String, dynamic>> districts = [];
+  String serviceScope = 'DISTRICT';
+  int? serviceRegionId;
+  int? serviceDistrictId;
   Map<String, dynamic>? profile;
   List<Map<String, dynamic>> orders = [];
   List<Data> serviceListings = [];
@@ -91,6 +97,7 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       authenticationRequired = false;
     });
     try {
+      regions = await api.fetchRegions();
       final data = await api.fetchServiceProviderProfile();
       if (!mounted) return;
       if (data != null) {
@@ -114,6 +121,17 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       setState(() {
         loading = false;
       });
+  }
+
+  Future<void> _selectServiceRegion(int? id, {int? districtId}) async {
+    setState(() {
+      serviceRegionId = id;
+      serviceDistrictId = districtId;
+      districts = [];
+    });
+    if (id == null) return;
+    final loaded = await api.fetchDistricts(id);
+    if (mounted && serviceRegionId == id) setState(() => districts = loaded);
   }
 
   Future<void> _reauthenticate() async {
@@ -201,9 +219,11 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       );
       return;
     }
-    final districtId =
-        int.tryParse('${profile?['district_id'] ?? ''}') ??
-        func.userMe.value.data?.district?.id;
+    if (serviceScope == 'REGION' && serviceRegionId == null ||
+        serviceScope == 'DISTRICT' && serviceDistrictId == null) {
+      setState(() => error = 'Xizmat ko‘rsatadigan hududni tanlang.');
+      return;
+    }
     setState(() {
       addingService = true;
       error = null;
@@ -218,7 +238,9 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
           'content': content,
           'service_custom_category': specialty.text.trim(),
           'service_experience_years': experience,
-          if (districtId != null) 'district_id': districtId,
+          'service_scope': serviceScope,
+          if (serviceRegionId != null) 'service_region_id': serviceRegionId,
+          if (serviceScope == 'DISTRICT') 'district_id': serviceDistrictId,
         });
       } else {
         final created = await api.createPost(
@@ -230,7 +252,9 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
             'service_experience_years': experience,
             'service_price_type': 'NEGOTIABLE',
             'is_open': true,
-            if (districtId != null) 'district_id': districtId,
+            'service_scope': serviceScope,
+            if (serviceRegionId != null) 'service_region_id': serviceRegionId,
+            if (serviceScope == 'DISTRICT') 'district_id': serviceDistrictId,
           },
           token,
           useServiceApi: true,
@@ -238,11 +262,13 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
         if (!mounted || !created) return;
       }
       serviceName.clear();
+      final wasEditing = editingServiceId != null;
       setState(() {
         showServiceForm = false;
         editingServiceId = null;
-        successMessage =
-            'Xizmatingiz adminga yuborildi. Odatda 10 daqiqa ichida ko‘rib chiqiladi.';
+        successMessage = wasEditing
+            ? 'Xizmatdagi o‘zgarishlar saqlandi.'
+            : 'Xizmatingiz tasdiqlashga yuborildi.';
       });
       await _load();
     } catch (e) {
@@ -269,9 +295,15 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
               : profile?['service_address']?.toString() ?? '';
       years.text =
           '${listing.serviceExperienceYears ?? profile?['experience_years'] ?? 0}';
+      serviceScope = listing.serviceScope ?? 'DISTRICT';
+      serviceRegionId = listing.serviceRegionId ?? listing.district?.region?.id;
+      serviceDistrictId = listing.district?.id;
       showServiceForm = true;
       error = null;
     });
+    if (serviceRegionId != null) {
+      _selectServiceRegion(serviceRegionId, districtId: serviceDistrictId);
+    }
   }
 
   Future<void> _setListingAvailability(Data listing, String value) async {
@@ -311,7 +343,7 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     }
   }
 
-  Future<void> _reviewOrder(int id) async {
+  Future<void> _reviewOrder(int id, {bool reviewCustomer = false}) async {
     var rating = 5;
     final comment = TextEditingController();
     final accepted = await showDialog<bool>(
@@ -320,7 +352,7 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
           (context) => StatefulBuilder(
             builder:
                 (context, setDialogState) => AlertDialog(
-                  title: const Text('Xizmatni baholash'),
+                  title: Text(reviewCustomer ? 'Mijozni baholash' : 'Xizmatni baholash'),
                   content: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -364,7 +396,11 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     );
     if (accepted == true) {
       try {
-        await api.submitServiceReview(id, rating, comment.text);
+        if (reviewCustomer) {
+          await api.submitCustomerReview(id, rating, comment.text);
+        } else {
+          await api.submitServiceReview(id, rating, comment.text);
+        }
         await _load();
       } catch (e) {
         if (mounted) setState(() => error = e.toString());
@@ -456,11 +492,22 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                         child: OutlinedButton.icon(
                           onPressed:
                               enabled
-                                  ? () => setState(() {
+                                  ? () {
+                                      final initialRegionId = func.userMe.value.data?.district?.region?.id;
+                                      final initialDistrictId = func.userMe.value.data?.district?.id;
+                                      setState(() {
                                     editingServiceId = null;
                                     serviceName.clear();
+                                    serviceScope = 'DISTRICT';
+                                    serviceRegionId = initialRegionId;
+                                    serviceDistrictId = initialDistrictId;
                                     showServiceForm = true;
-                                  })
+                                      });
+                                      if (initialRegionId != null) {
+                                        _selectServiceRegion(initialRegionId,
+                                            districtId: initialDistrictId);
+                                      }
+                                    }
                                   : null,
                           icon: const Icon(LucideIcons.plus),
                           label: const Text('Xizmat qo‘shish'),
@@ -511,6 +558,43 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                           labelText: 'Tajriba (yil)',
                         ),
                       ),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        value: serviceScope,
+                        decoration: const InputDecoration(labelText: 'Xizmat hududi'),
+                        items: const [
+                          DropdownMenuItem(value: 'COUNTRY', child: Text('Butun O‘zbekiston')),
+                          DropdownMenuItem(value: 'REGION', child: Text('Butun viloyat')),
+                          DropdownMenuItem(value: 'DISTRICT', child: Text('Shahar yoki tuman')),
+                        ],
+                        onChanged: (value) => setState(() => serviceScope = value ?? 'DISTRICT'),
+                      ),
+                      if (serviceScope != 'COUNTRY') ...[
+                        const SizedBox(height: 10),
+                        DropdownButtonFormField<int>(
+                          value: serviceRegionId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'Viloyat'),
+                          items: regions.map((r) => DropdownMenuItem<int>(
+                            value: r['id'] as int,
+                            child: Text('${r['name']}', overflow: TextOverflow.ellipsis),
+                          )).toList(),
+                          onChanged: _selectServiceRegion,
+                        ),
+                      ],
+                      if (serviceScope == 'DISTRICT') ...[
+                        const SizedBox(height: 10),
+                        DropdownButtonFormField<int>(
+                          value: serviceDistrictId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'Shahar yoki tuman'),
+                          items: districts.map((d) => DropdownMenuItem<int>(
+                            value: d['id'] as int,
+                            child: Text('${d['name']}', overflow: TextOverflow.ellipsis),
+                          )).toList(),
+                          onChanged: (id) => setState(() => serviceDistrictId = id),
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       TextField(
                         controller: address,
@@ -578,6 +662,11 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     final approved = listing.status == 'APPROVED';
     final active = listing.serviceAvailability == 'AVAILABLE';
     final busy = listing.serviceAvailability == 'BUSY';
+    final hasActiveOrder = orders.any((order) =>
+        order['service_post']?['id'] == listing.id &&
+        const ['ACCEPTED', 'IN_PROGRESS',
+          'AWAITING_CUSTOMER_CONFIRMATION', 'DISPUTED']
+            .contains(order['status']));
     return Card(
       child: Column(
         children: [
@@ -588,19 +677,38 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
               !approved
                   ? _serviceListingStatus(listing.status)
                   : busy
-                  ? 'Faol buyurtma bor'
+                  ? (hasActiveOrder ? 'Faol buyurtma bor' : 'Bandman')
                   : active
                   ? 'Asosiy va Qidiruvda ko‘rinadi'
                   : 'O‘chirilgan',
             ),
             value: active,
             onChanged:
-                approved && enabled && !busy && !availabilityUpdating
+                approved && enabled && !availabilityUpdating
                     ? (value) => _setListingAvailability(
                       listing,
                       value ? 'AVAILABLE' : 'INACTIVE',
                     )
                     : null,
+          ),
+          if (approved && !availabilityUpdating)
+            Wrap(spacing: 8, children: [
+              for (final choice in const [
+                ('AVAILABLE', 'Bo‘shman'),
+                ('BUSY', 'Bandman'),
+                ('INACTIVE', 'Faol emasman'),
+              ])
+                ChoiceChip(
+                  label: Text(choice.$2),
+                  selected: listing.serviceAvailability == choice.$1,
+                  onSelected: !enabled || availabilityUpdating
+                      ? null
+                      : (_) => _setListingAvailability(listing, choice.$1),
+                ),
+            ]),
+          if (hasActiveOrder) const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12),
+            child: Text('Buyurtma davom etadi. “Faol emasman” xizmatingizni qidiruvdan yashiradi; “Bo‘shman” buyurtma yakunlangach kuchga kiradi.'),
           ),
           Align(
             alignment: Alignment.centerRight,
@@ -655,15 +763,15 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     if (isProvider && status == 'ACCEPTED')
       actions.add(
         _action(
-          'Ishni boshlash',
-          () => _changeOrder(id, 'IN_PROGRESS'),
+          'Bajarildi',
+          () => _changeOrder(id, 'AWAITING_CUSTOMER_CONFIRMATION'),
           enabled,
         ),
       );
     if (isProvider && status == 'IN_PROGRESS')
       actions.add(
         _action(
-          'Yakunlashga yuborish',
+          'Bajarildi',
           () => _changeOrder(id, 'AWAITING_CUSTOMER_CONFIRMATION'),
           enabled,
         ),
@@ -690,6 +798,20 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     final reviews = order['reviews'] as List? ?? const [];
     if (!isProvider && status == 'COMPLETED' && reviews.isEmpty)
       actions.add(_action('Baholash', () => _reviewOrder(id), enabled));
+    if (isProvider && status == 'COMPLETED' && order['customer_review'] == null)
+      actions.add(_action('Mijozni baholash',
+          () => _reviewOrder(id, reviewCustomer: true), enabled));
+    final chatRoomId = int.tryParse('${order['chat_room_id'] ?? ''}');
+    if (chatRoomId != null) {
+      actions.insert(0, _action('Suhbatni ochish', () async {
+        try {
+          final room = await api.fetchChatRoom(chatRoomId);
+          Get.toNamed(AppRoutes.messagesDetail, arguments: room);
+        } catch (e) {
+          if (mounted) setState(() => error = _errorMessage(e, 'Suhbatni ochib bo‘lmadi.'));
+        }
+      }, enabled));
+    }
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
@@ -704,14 +826,19 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
             const SizedBox(height: 4),
             Text('${order['description'] ?? ''}'),
             const SizedBox(height: 6),
-            Text('Holat: $status'),
+            Text('Holat: ${_orderStatus(status)}'),
+            if (status == 'AWAITING_CUSTOMER_CONFIRMATION')
+              Text(isProvider
+                  ? 'Mijoz xizmat yakunlanganini tasdiqlashi kutilmoqda.'
+                  : 'Xizmat bajarilgan bo‘lsa, yakunlanganini tasdiqlang.'),
+            if (reviews.isNotEmpty) Text('Mijoz bahosi: ${reviews.first['rating']} / 5'),
+            if (order['customer_review'] is Map)
+              Text('Mutaxassis bahosi: ${order['customer_review']['rating']} / 5'),
             if (order['status_history'] is List &&
                 (order['status_history'] as List).isNotEmpty) ...[
               const SizedBox(height: 6),
-              Text(
-                'Holat tarixi: ${(order['status_history'] as List).map((entry) => '${entry['status']}').join(' → ')}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+              Text('Buyurtma bosqichlari: ${(order['status_history'] as List).map((entry) => _orderStatus('${entry['status']}')).join(' → ')}',
+                style: Theme.of(context).textTheme.bodySmall),
             ],
             if (actions.isNotEmpty) ...[
               const SizedBox(height: 8),
@@ -725,4 +852,15 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
 
   Widget _action(String label, VoidCallback onPressed, bool enabled) =>
       OutlinedButton(onPressed: enabled ? onPressed : null, child: Text(label));
+
+  String _orderStatus(String value) => switch (value) {
+    'NEW' => 'Yangi',
+    'ACCEPTED' => 'Qabul qilindi',
+    'IN_PROGRESS' => 'Bajarilmoqda',
+    'AWAITING_CUSTOMER_CONFIRMATION' => 'Mijoz tasdig‘i kutilmoqda',
+    'COMPLETED' => 'Yakunlandi',
+    'CANCELLED' => 'Bekor qilindi',
+    'DISPUTED' => 'Shikoyat ko‘rib chiqilmoqda',
+    _ => value,
+  };
 }

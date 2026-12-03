@@ -658,6 +658,25 @@ class ApiController extends GetxController {
     }
   }
 
+  Future<void> updateProfileVisibility(bool visible) async {
+    final userId = funcController.userMe.value.data?.id;
+    final token = funcController.getToken();
+    if (userId == null || token == null || token.isEmpty) {
+      throw StateError('Akkauntga qayta kiring.');
+    }
+    await _dio.patch('$_baseUrl/user/$userId',
+        data: {'show_extended_profile': visible},
+        options: Options(headers: {'Authorization': 'Bearer $token'}));
+    await getMe();
+  }
+
+  Future<Map<String, dynamic>> fetchPublicProfile(int userId) async {
+    final token = funcController.getToken();
+    final response = await _dio.get('$_baseUrl/user/$userId',
+        options: Options(headers: {'Authorization': 'Bearer $token'}));
+    return Map<String, dynamic>.from(response.data['data'] as Map);
+  }
+
   Future<String?> updateContactEmail(String? email) async {
     try {
       final userId = funcController.userMe.value.data?.id;
@@ -748,9 +767,15 @@ class ApiController extends GetxController {
           funcController.getToken()?.isNotEmpty == true
               ? funcController.userMe.value.data?.district?.id
               : null;
-      final districtId = selectedDistrictId ?? profileDistrictId;
+      final chosenRegion = funcController.selectedRegion.value;
+      final districtId = chosenRegion == null
+          ? (selectedDistrictId ?? profileDistrictId)
+          : selectedDistrictId;
       final queryParameters = <String, dynamic>{'page': page, 'limit': limit};
       if (postType != null) queryParameters['post_type'] = postType;
+      if (districtId == null && chosenRegion != null && chosenRegion > 0) {
+        queryParameters['region_id'] = chosenRegion;
+      }
       if (postType == 'SERVICE') {
         queryParameters['service_availability'] = 'AVAILABLE';
         if (funcController.serviceExperienceMin.value > 0) {
@@ -1147,7 +1172,7 @@ class ApiController extends GetxController {
     );
   }
 
-  Future<bool> createServiceOrder(
+  Future<int?> createServiceOrder(
     int servicePostId,
     String description, {
     String? address,
@@ -1172,7 +1197,11 @@ class ApiController extends GetxController {
         },
       ),
     );
-    return response.statusCode == 200 || response.statusCode == 201;
+    final payload = _servicePayload(response.data);
+    if (payload is Map) {
+      return int.tryParse('${payload['chat_room_id'] ?? ''}');
+    }
+    return null;
   }
 
   Future<Map<String, dynamic>> fetchServiceProviderSummary(
@@ -1211,6 +1240,21 @@ class ApiController extends GetxController {
           'Authorization': 'Bearer ${funcController.globalToken.value}',
         },
       ),
+    );
+  }
+
+  Future<void> submitCustomerReview(
+    int orderId,
+    int rating,
+    String comment,
+  ) async {
+    await _dio.post(
+      '$_serviceBaseUrl/services/orders/$orderId/review-customer',
+      data: {
+        'rating': rating,
+        if (comment.trim().isNotEmpty) 'comment': comment.trim(),
+      },
+      options: Options(headers: _serviceAuthHeaders),
     );
   }
 

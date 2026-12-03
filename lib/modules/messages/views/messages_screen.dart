@@ -99,7 +99,9 @@ class _ConversationTile extends StatelessWidget {
     final User other = room.user1.id == currentUserId ? room.user2 : room.user1;
     final name = '${other.firstName ?? ''} ${other.lastName ?? ''}'.trim();
     final colors = Theme.of(context).colorScheme;
-    final preview = (room.application?.message as String?)?.trim() ?? '';
+    final preview = (room.lastMessage as String?)?.trim().isNotEmpty == true
+        ? (room.lastMessage as String).trim().replaceAll('\n', ' ')
+        : (room.application?.message as String?)?.trim() ?? '';
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: ListTile(
