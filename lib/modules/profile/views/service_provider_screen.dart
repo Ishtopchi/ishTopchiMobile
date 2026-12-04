@@ -266,9 +266,10 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       setState(() {
         showServiceForm = false;
         editingServiceId = null;
-        successMessage = wasEditing
-            ? 'Xizmatdagi o‘zgarishlar saqlandi.'
-            : 'Xizmatingiz tasdiqlashga yuborildi.';
+        successMessage =
+            wasEditing
+                ? 'Xizmatdagi o‘zgarishlar saqlandi.'
+                : 'Xizmatingiz tasdiqlashga yuborildi.';
       });
       await _load();
     } catch (e) {
@@ -352,7 +353,9 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
           (context) => StatefulBuilder(
             builder:
                 (context, setDialogState) => AlertDialog(
-                  title: Text(reviewCustomer ? 'Mijozni baholash' : 'Xizmatni baholash'),
+                  title: Text(
+                    reviewCustomer ? 'Mijozni baholash' : 'Xizmatni baholash',
+                  ),
                   content: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -493,21 +496,31 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                           onPressed:
                               enabled
                                   ? () {
-                                      final initialRegionId = func.userMe.value.data?.district?.region?.id;
-                                      final initialDistrictId = func.userMe.value.data?.district?.id;
-                                      setState(() {
-                                    editingServiceId = null;
-                                    serviceName.clear();
-                                    serviceScope = 'DISTRICT';
-                                    serviceRegionId = initialRegionId;
-                                    serviceDistrictId = initialDistrictId;
-                                    showServiceForm = true;
-                                      });
-                                      if (initialRegionId != null) {
-                                        _selectServiceRegion(initialRegionId,
-                                            districtId: initialDistrictId);
-                                      }
+                                    final initialRegionId =
+                                        func
+                                            .userMe
+                                            .value
+                                            .data
+                                            ?.district
+                                            ?.region
+                                            ?.id;
+                                    final initialDistrictId =
+                                        func.userMe.value.data?.district?.id;
+                                    setState(() {
+                                      editingServiceId = null;
+                                      serviceName.clear();
+                                      serviceScope = 'DISTRICT';
+                                      serviceRegionId = initialRegionId;
+                                      serviceDistrictId = initialDistrictId;
+                                      showServiceForm = true;
+                                    });
+                                    if (initialRegionId != null) {
+                                      _selectServiceRegion(
+                                        initialRegionId,
+                                        districtId: initialDistrictId,
+                                      );
                                     }
+                                  }
                                   : null,
                           icon: const Icon(LucideIcons.plus),
                           label: const Text('Xizmat qo‘shish'),
@@ -561,24 +574,48 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                       const SizedBox(height: 10),
                       DropdownButtonFormField<String>(
                         value: serviceScope,
-                        decoration: const InputDecoration(labelText: 'Xizmat hududi'),
+                        decoration: const InputDecoration(
+                          labelText: 'Xizmat hududi',
+                        ),
                         items: const [
-                          DropdownMenuItem(value: 'COUNTRY', child: Text('Butun O‘zbekiston')),
-                          DropdownMenuItem(value: 'REGION', child: Text('Butun viloyat bo‘ylab')),
-                          DropdownMenuItem(value: 'DISTRICT', child: Text('Shahar yoki tuman')),
+                          DropdownMenuItem(
+                            value: 'COUNTRY',
+                            child: Text('Butun O‘zbekiston'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'REGION',
+                            child: Text('Butun viloyat bo‘ylab'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'DISTRICT',
+                            child: Text('Shahar yoki tuman'),
+                          ),
                         ],
-                        onChanged: (value) => setState(() => serviceScope = value ?? 'DISTRICT'),
+                        onChanged:
+                            (value) => setState(
+                              () => serviceScope = value ?? 'DISTRICT',
+                            ),
                       ),
                       if (serviceScope != 'COUNTRY') ...[
                         const SizedBox(height: 10),
                         DropdownButtonFormField<int>(
                           value: serviceRegionId,
                           isExpanded: true,
-                          decoration: const InputDecoration(labelText: 'Viloyat'),
-                          items: regions.map((r) => DropdownMenuItem<int>(
-                            value: r['id'] as int,
-                            child: Text('${r['name']}', overflow: TextOverflow.ellipsis),
-                          )).toList(),
+                          decoration: const InputDecoration(
+                            labelText: 'Viloyat',
+                          ),
+                          items:
+                              regions
+                                  .map(
+                                    (r) => DropdownMenuItem<int>(
+                                      value: r['id'] as int,
+                                      child: Text(
+                                        '${r['name']}',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
                           onChanged: _selectServiceRegion,
                         ),
                       ],
@@ -587,12 +624,23 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                         DropdownButtonFormField<int>(
                           value: serviceDistrictId,
                           isExpanded: true,
-                          decoration: const InputDecoration(labelText: 'Shahar yoki tuman'),
-                          items: districts.map((d) => DropdownMenuItem<int>(
-                            value: d['id'] as int,
-                            child: Text('${d['name']}', overflow: TextOverflow.ellipsis),
-                          )).toList(),
-                          onChanged: (id) => setState(() => serviceDistrictId = id),
+                          decoration: const InputDecoration(
+                            labelText: 'Shahar yoki tuman',
+                          ),
+                          items:
+                              districts
+                                  .map(
+                                    (d) => DropdownMenuItem<int>(
+                                      value: d['id'] as int,
+                                      child: Text(
+                                        '${d['name']}',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                          onChanged:
+                              (id) => setState(() => serviceDistrictId = id),
                         ),
                       ],
                       const SizedBox(height: 10),
@@ -662,11 +710,16 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     final approved = listing.status == 'APPROVED';
     final active = listing.serviceAvailability == 'AVAILABLE';
     final busy = listing.serviceAvailability == 'BUSY';
-    final hasActiveOrder = orders.any((order) =>
-        order['service_post']?['id'] == listing.id &&
-        const ['ACCEPTED', 'IN_PROGRESS',
-          'AWAITING_CUSTOMER_CONFIRMATION', 'DISPUTED']
-            .contains(order['status']));
+    final hasActiveOrder = orders.any(
+      (order) =>
+          order['service_post']?['id'] == listing.id &&
+          const [
+            'ACCEPTED',
+            'IN_PROGRESS',
+            'AWAITING_CUSTOMER_CONFIRMATION',
+            'DISPUTED',
+          ].contains(order['status']),
+    );
     return Card(
       child: Column(
         children: [
@@ -682,34 +735,67 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                   ? 'Asosiy va Qidiruvda ko‘rinadi'
                   : 'O‘chirilgan',
             ),
-            value: active,
+            // Busy still means the service is enabled. Turning it off must
+            // remain possible while an existing order is in progress.
+            value: active || busy,
             onChanged:
                 approved && enabled && !availabilityUpdating
-                    ? (value) => _setListingAvailability(
-                      listing,
-                      value ? 'AVAILABLE' : 'INACTIVE',
-                    )
+                    ? (value) {
+                      if (value && hasActiveOrder) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Buyurtma tugagach “Bo‘shman” holatini tanlang.',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                      _setListingAvailability(
+                        listing,
+                        value ? 'AVAILABLE' : 'INACTIVE',
+                      );
+                    }
                     : null,
           ),
           if (approved && !availabilityUpdating)
-            Wrap(spacing: 8, children: [
-              for (final choice in const [
-                ('AVAILABLE', 'Bo‘shman'),
-                ('BUSY', 'Bandman'),
-                ('INACTIVE', 'Faol emasman'),
-              ])
-                ChoiceChip(
-                  label: Text(choice.$2),
-                  selected: listing.serviceAvailability == choice.$1,
-                  onSelected: !enabled || availabilityUpdating
-                      ? null
-                      : (_) => _setListingAvailability(listing, choice.$1),
-                ),
-            ]),
-          if (hasActiveOrder) const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 12),
-            child: Text('Buyurtma davom etadi. “Faol emasman” xizmatingizni qidiruvdan yashiradi; “Bo‘shman” buyurtma yakunlangach kuchga kiradi.'),
-          ),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final choice in const [
+                  ('AVAILABLE', 'Bo‘shman'),
+                  ('BUSY', 'Bandman'),
+                  ('INACTIVE', 'Faol emasman'),
+                ])
+                  ChoiceChip(
+                    label: Text(choice.$2),
+                    selected: listing.serviceAvailability == choice.$1,
+                    onSelected:
+                        !enabled || availabilityUpdating
+                            ? null
+                            : (_) {
+                              if (choice.$1 == 'AVAILABLE' && hasActiveOrder) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Faol buyurtma tugagach “Bo‘shman” holatini tanlang.',
+                                    ),
+                                  ),
+                                );
+                                return;
+                              }
+                              _setListingAvailability(listing, choice.$1);
+                            },
+                  ),
+              ],
+            ),
+          if (hasActiveOrder)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                'Buyurtma davom etadi. “Faol emasman” xizmatingizni qidiruvdan yashiradi; “Bo‘shman” buyurtma yakunlangach kuchga kiradi.',
+              ),
+            ),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
@@ -799,18 +885,29 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     if (!isProvider && status == 'COMPLETED' && reviews.isEmpty)
       actions.add(_action('Baholash', () => _reviewOrder(id), enabled));
     if (isProvider && status == 'COMPLETED' && order['customer_review'] == null)
-      actions.add(_action('Mijozni baholash',
-          () => _reviewOrder(id, reviewCustomer: true), enabled));
+      actions.add(
+        _action(
+          'Mijozni baholash',
+          () => _reviewOrder(id, reviewCustomer: true),
+          enabled,
+        ),
+      );
     final chatRoomId = int.tryParse('${order['chat_room_id'] ?? ''}');
     if (chatRoomId != null) {
-      actions.insert(0, _action('Suhbatni ochish', () async {
-        try {
-          final room = await api.fetchChatRoom(chatRoomId);
-          Get.toNamed(AppRoutes.messagesDetail, arguments: room);
-        } catch (e) {
-          if (mounted) setState(() => error = _errorMessage(e, 'Suhbatni ochib bo‘lmadi.'));
-        }
-      }, enabled));
+      actions.insert(
+        0,
+        _action('Suhbatni ochish', () async {
+          try {
+            final room = await api.fetchChatRoom(chatRoomId);
+            Get.toNamed(AppRoutes.messagesDetail, arguments: room);
+          } catch (e) {
+            if (mounted)
+              setState(
+                () => error = _errorMessage(e, 'Suhbatni ochib bo‘lmadi.'),
+              );
+          }
+        }, enabled),
+      );
     }
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -828,17 +925,24 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
             const SizedBox(height: 6),
             Text('Holat: ${_orderStatus(status)}'),
             if (status == 'AWAITING_CUSTOMER_CONFIRMATION')
-              Text(isProvider
-                  ? 'Mijoz xizmat yakunlanganini tasdiqlashi kutilmoqda.'
-                  : 'Xizmat bajarilgan bo‘lsa, yakunlanganini tasdiqlang.'),
-            if (reviews.isNotEmpty) Text('Mijoz bahosi: ${reviews.first['rating']} / 5'),
+              Text(
+                isProvider
+                    ? 'Mijoz xizmat yakunlanganini tasdiqlashi kutilmoqda.'
+                    : 'Xizmat bajarilgan bo‘lsa, yakunlanganini tasdiqlang.',
+              ),
+            if (reviews.isNotEmpty)
+              Text('Mijoz bahosi: ${reviews.first['rating']} / 5'),
             if (order['customer_review'] is Map)
-              Text('Mutaxassis bahosi: ${order['customer_review']['rating']} / 5'),
+              Text(
+                'Mutaxassis bahosi: ${order['customer_review']['rating']} / 5',
+              ),
             if (order['status_history'] is List &&
                 (order['status_history'] as List).isNotEmpty) ...[
               const SizedBox(height: 6),
-              Text('Buyurtma bosqichlari: ${(order['status_history'] as List).map((entry) => _orderStatus('${entry['status']}')).join(' → ')}',
-                style: Theme.of(context).textTheme.bodySmall),
+              Text(
+                'Buyurtma bosqichlari: ${(order['status_history'] as List).map((entry) => _orderStatus('${entry['status']}')).join(' → ')}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             ],
             if (actions.isNotEmpty) ...[
               const SizedBox(height: 8),

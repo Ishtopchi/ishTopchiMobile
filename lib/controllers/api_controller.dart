@@ -664,16 +664,20 @@ class ApiController extends GetxController {
     if (userId == null || token == null || token.isEmpty) {
       throw StateError('Akkauntga qayta kiring.');
     }
-    await _dio.patch('$_baseUrl/user/$userId',
-        data: {'show_extended_profile': visible},
-        options: Options(headers: {'Authorization': 'Bearer $token'}));
+    await _dio.patch(
+      '$_baseUrl/user/$userId',
+      data: {'show_extended_profile': visible},
+      options: Options(headers: {'Authorization': 'Bearer $token'}),
+    );
     await getMe();
   }
 
   Future<Map<String, dynamic>> fetchPublicProfile(int userId) async {
     final token = funcController.getToken();
-    final response = await _dio.get('$_baseUrl/user/$userId',
-        options: Options(headers: {'Authorization': 'Bearer $token'}));
+    final response = await _dio.get(
+      '$_baseUrl/user/$userId',
+      options: Options(headers: {'Authorization': 'Bearer $token'}),
+    );
     return Map<String, dynamic>.from(response.data['data'] as Map);
   }
 
@@ -768,12 +772,20 @@ class ApiController extends GetxController {
               ? funcController.userMe.value.data?.district?.id
               : null;
       final chosenRegion = funcController.selectedRegion.value;
-      final districtId = chosenRegion == null
-          ? (selectedDistrictId ?? profileDistrictId)
-          : selectedDistrictId;
+      final districtId =
+          chosenRegion == null
+              ? (selectedDistrictId ?? profileDistrictId)
+              : selectedDistrictId;
       final queryParameters = <String, dynamic>{'page': page, 'limit': limit};
       if (postType != null) queryParameters['post_type'] = postType;
-      if (districtId == null && chosenRegion != null && chosenRegion > 0) {
+      final mapSearch =
+          funcController.nearbySearchEnabled.value &&
+          funcController.serviceLatitude.value != null &&
+          funcController.serviceLongitude.value != null;
+      if (!mapSearch &&
+          districtId == null &&
+          chosenRegion != null &&
+          chosenRegion > 0) {
         queryParameters['region_id'] = chosenRegion;
       }
       if (postType == 'SERVICE') {
@@ -789,7 +801,7 @@ class ApiController extends GetxController {
           queryParameters['longitude'] = funcController.serviceLongitude.value;
           queryParameters['radius_km'] = funcController.serviceRadiusKm.value;
         }
-      } else if (funcController.nearbySearchEnabled.value &&
+      } else if (mapSearch &&
           funcController.serviceLatitude.value != null &&
           funcController.serviceLongitude.value != null) {
         queryParameters['latitude'] = funcController.serviceLatitude.value;
@@ -799,7 +811,8 @@ class ApiController extends GetxController {
       final nearbyServiceSearch =
           postType == 'SERVICE' &&
           funcController.serviceSort.value == 'nearest';
-      if (districtId != null &&
+      if (!mapSearch &&
+          districtId != null &&
           !(nearbyServiceSearch ||
               (funcController.nearbySearchEnabled.value &&
                   postType != 'SERVICE'))) {

@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:get/get.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:ishtopchi/modules/main/views/skeleton_post_card.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pull_to_refresh_flutter3/pull_to_refresh_flutter3.dart';
@@ -53,6 +55,7 @@ class _MainContentState extends State<MainContent> {
   /// soʻrov ketardi va yozish paytida ekran qotib qolardi.
   Timer? _searchDebounce;
   bool _serviceSearchSelected = false;
+  final RxBool _mapSearchExpanded = false.obs;
   late final Worker _serviceListingsSync = ever<int>(
     funcController.serviceListingsRevision,
     (_) {
@@ -107,6 +110,7 @@ class _MainContentState extends State<MainContent> {
   @override
   void initState() {
     super.initState();
+    funcController.nearbySearchEnabled.value = false;
     _serviceListingsSync;
     _serviceSearchSelected =
         widget.focusSearch && funcController.serviceSearchMode.value;
@@ -207,45 +211,6 @@ class _MainContentState extends State<MainContent> {
       }
     } else {
       funcController.serviceSort.value = value;
-    }
-  }
-
-  Future<void> _setNearbySearch(bool enabled) async {
-    if (!enabled) {
-      funcController.nearbySearchEnabled.value = false;
-      funcController.serviceLatitude.value = null;
-      funcController.serviceLongitude.value = null;
-      if (funcController.serviceSort.value == 'nearest') {
-        funcController.serviceSort.value = 'newest';
-      }
-      return;
-    }
-    try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        Get.snackbar(
-          'Joylashuv o‘chiq'.tr,
-          'Yaqin atrofdagi e’lonlar uchun joylashuvni yoqing'.tr,
-        );
-        return;
-      }
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        Get.snackbar(
-          'Ruxsat kerak'.tr,
-          'Yaqin atrofdagi e’lonlar uchun joylashuvga ruxsat bering'.tr,
-        );
-        return;
-      }
-      final position = await Geolocator.getCurrentPosition();
-      funcController.serviceLatitude.value = position.latitude;
-      funcController.serviceLongitude.value = position.longitude;
-      funcController.nearbySearchEnabled.value = true;
-    } catch (error) {
-      Get.snackbar('Joylashuv olinmadi'.tr, error.toString());
     }
   }
 
@@ -844,7 +809,6 @@ class _MainContentState extends State<MainContent> {
         funcController.minPrice.value,
         funcController.maxPrice.value,
         funcController.jobType.value,
-        funcController.nearbySearchEnabled.value ? true : null,
       ].where((value) => value != null).length;
 
   /// Qidiruv maydoni va filtr tugmasi.
@@ -956,15 +920,23 @@ class _MainContentState extends State<MainContent> {
                             )
                             .firstOrNull;
                 final selectedRegionId = funcController.selectedRegion.value;
-                final selectedRegion = funcController.regions.where(
-                  (region) => region['id'] == selectedRegionId,
-                ).firstOrNull;
-                final districtName = selectedRegionId == -1
-                    ? 'Butun O‘zbekiston'
-                    : selectedDistrict?['name']?.toString() ??
-                        (selectedRegionId != null
-                            ? 'Butun ${selectedRegion?['name'] ?? 'viloyat'}'
-                            : funcController.userMe.value.data?.district?.name ?? 'Viloyat'.tr);
+                final selectedRegion =
+                    funcController.regions
+                        .where((region) => region['id'] == selectedRegionId)
+                        .firstOrNull;
+                final districtName =
+                    selectedRegionId == -1
+                        ? 'Butun O‘zbekiston'
+                        : selectedDistrict?['name']?.toString() ??
+                            (selectedRegionId != null
+                                ? 'Butun ${selectedRegion?['name'] ?? 'viloyat'}'
+                                : funcController
+                                        .userMe
+                                        .value
+                                        .data
+                                        ?.district
+                                        ?.name ??
+                                    'Viloyat'.tr);
 
                 return Row(
                   children: [
@@ -1040,27 +1012,19 @@ class _MainContentState extends State<MainContent> {
 
   // ── Filtr varagʻi ──────────────────────────────────────────────────
 
-  /// Ish turlari: API qiymati va yorligʻi.
-  ///
-  /// Yorliqlar eʼlon kartasidagi bilan bir xil. Avval filtrda `FULL_TIME`
-  /// "kunlik", `TEMPORARY` esa "Yarim kunlik" deb koʻrsatilardi — kartadagi
-  /// yozuvga toʻgʻri kelmasdi.
-  static const List<(String, String)> _jobTypes = [
-    ('FULL_TIME', 'To‘liq ish kuni'),
-    ('TEMPORARY', 'Vaqtinchalik ish'),
-    ('REMOTE', 'Masofaviy ish'),
-    ('DAILY', 'Kunlik ish'),
-    ('PROJECT_BASED', 'Loyihaviy ish'),
-    ('INTERNSHIP', 'Amaliyot'),
-  ];
-
-  /// Bandlik turlari — eʼlon sahifasidagi yorliqlar bilan bir xil.
-  static const List<(String, String)> _employmentTypes = [
-    ('FULL_TIME', 'To‘liq ish kuni'),
-    ('PART_TIME', 'Yarim stavka'),
-    ('SHIFT_BASED', 'Smenali ish'),
-    ('FLEXIBLE', 'Moslashuvchan ish'),
-    ('REGULAR_SCHEDULE', 'Doimiy jadval'),
+  /// One visible choice maps to the appropriate API filter field.
+  /// The last flag identifies employment type rather than job type.
+  static const List<(String, String, bool)> _workTypes = [
+    ('FULL_TIME', 'To‘liq ish kuni', false),
+    ('TEMPORARY', 'Vaqtinchalik ish', false),
+    ('REMOTE', 'Masofaviy ish', false),
+    ('DAILY', 'Kunlik ish', false),
+    ('PROJECT_BASED', 'Loyihaviy ish', false),
+    ('INTERNSHIP', 'Amaliyot', false),
+    ('PART_TIME', 'Yarim stavka', true),
+    ('SHIFT_BASED', 'Smenali ish', true),
+    ('FLEXIBLE', 'Moslashuvchan ish', true),
+    ('REGULAR_SCHEDULE', 'Doimiy jadval', true),
   ];
 
   /// "Qoʻllash" bosilgandan keyin lenta yuklanayotgani.
@@ -1187,6 +1151,114 @@ class _MainContentState extends State<MainContent> {
                                   child: _buildDistrictDropdown(),
                                 ),
                       ),
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        onPressed: () => _mapSearchExpanded.toggle(),
+                        icon: const Icon(LucideIcons.map),
+                        label: Text(
+                          _mapSearchExpanded.value
+                              ? 'Xaritani yopish'
+                              : 'Xarita bo‘yicha qidirish (ixtiyoriy)',
+                        ),
+                      ),
+                      if (_mapSearchExpanded.value) ...[
+                        const SizedBox(height: 8),
+                        const Text('Xaritadagi kerakli joyni bosing.'),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 220,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: FlutterMap(
+                              options: MapOptions(
+                                initialCenter: LatLng(
+                                  funcController.serviceLatitude.value ??
+                                      41.2995,
+                                  funcController.serviceLongitude.value ??
+                                      69.2401,
+                                ),
+                                initialZoom: 11,
+                                onTap: (_, point) {
+                                  funcController.serviceLatitude.value =
+                                      point.latitude;
+                                  funcController.serviceLongitude.value =
+                                      point.longitude;
+                                  funcController.nearbySearchEnabled.value =
+                                      true;
+                                },
+                              ),
+                              children: [
+                                TileLayer(
+                                  urlTemplate: const String.fromEnvironment(
+                                    'ISHTOPCHI_MAP_TILE_URL',
+                                    defaultValue:
+                                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                  ),
+                                  userAgentPackageName: 'torex.top.ishtopchi',
+                                  tileProvider: NetworkTileProvider(
+                                    headers: const {
+                                      'User-Agent':
+                                          'IshTopchi (+https://ishtopchi.uz)',
+                                    },
+                                  ),
+                                ),
+                                if (funcController.nearbySearchEnabled.value &&
+                                    funcController.serviceLatitude.value !=
+                                        null &&
+                                    funcController.serviceLongitude.value !=
+                                        null)
+                                  MarkerLayer(
+                                    markers: [
+                                      Marker(
+                                        point: LatLng(
+                                          funcController.serviceLatitude.value!,
+                                          funcController
+                                              .serviceLongitude
+                                              .value!,
+                                        ),
+                                        width: 40,
+                                        height: 40,
+                                        child: const Icon(
+                                          LucideIcons.mapPin,
+                                          size: 36,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                const SimpleAttributionWidget(
+                                  source: Text('OpenStreetMap contributors'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (funcController.nearbySearchEnabled.value) ...[
+                          TextButton(
+                            onPressed: () {
+                              funcController.nearbySearchEnabled.value = false;
+                              funcController.serviceLatitude.value = null;
+                              funcController.serviceLongitude.value = null;
+                            },
+                            child: const Text('Xarita tanlovini o‘chirish'),
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              for (final radius in [5, 10, 25, 50])
+                                _ChoicePill(
+                                  label: '$radius km',
+                                  selected:
+                                      funcController.serviceRadiusKm.value ==
+                                      radius,
+                                  onTap:
+                                      () =>
+                                          funcController.serviceRadiusKm.value =
+                                              radius,
+                                ),
+                            ],
+                          ),
+                        ],
+                      ],
                       const SizedBox(height: 26),
                       AppSectionLabel(
                         text: (_serviceSearchSelected ? 'Narx' : 'Maosh').tr,
@@ -1232,104 +1304,37 @@ class _MainContentState extends State<MainContent> {
                               ),
                           ],
                         ),
-                        if (funcController.serviceLatitude.value != null) ...[
-                          const SizedBox(height: 14),
-                          AppSectionLabel(text: 'Masofa'.tr),
-                          Wrap(
-                            spacing: 8,
-                            children: [
-                              for (final radius in [5, 10, 25, 50])
-                                _ChoicePill(
-                                  label: '$radius km',
-                                  selected:
-                                      funcController.serviceRadiusKm.value ==
-                                      radius,
-                                  onTap:
-                                      () =>
-                                          funcController.serviceRadiusKm.value =
-                                              radius,
-                                ),
-                            ],
-                          ),
-                        ],
                       ] else ...[
-                        AppSectionLabel(text: 'Yaqin atrof'.tr),
-                        _ChoicePill(
-                          label:
-                              funcController.nearbySearchEnabled.value
-                                  ? 'Yaqin ishlar yoqilgan'
-                                  : 'Yaqin ishlarni ko‘rsatish',
-                          selected: funcController.nearbySearchEnabled.value,
-                          onTap:
-                              () => _setNearbySearch(
-                                !funcController.nearbySearchEnabled.value,
-                              ),
-                        ),
-                        if (funcController.nearbySearchEnabled.value) ...[
-                          const SizedBox(height: 14),
-                          AppSectionLabel(text: 'Masofa'.tr),
-                          Wrap(
-                            spacing: 8,
-                            children: [
-                              for (final radius in [5, 10, 25, 50])
-                                _ChoicePill(
-                                  label: '$radius km',
-                                  selected:
-                                      funcController.serviceRadiusKm.value ==
-                                      radius,
-                                  onTap:
-                                      () =>
-                                          funcController.serviceRadiusKm.value =
-                                              radius,
-                                ),
-                            ],
-                          ),
-                        ],
-                        const SizedBox(height: 24),
-                        AppSectionLabel(text: 'Ish turi'.tr),
+                        AppSectionLabel(text: 'Ish va bandlik turi'.tr),
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            for (final (value, label) in _jobTypes)
-                              _ChoicePill(
-                                label: label.tr,
-                                selected: funcController.jobType.value == value,
-                                // Tanlangan tugmani qayta bosish tanlovni
-                                // bekor qiladi.
-                                onTap:
-                                    () =>
-                                        funcController.jobType.value =
-                                            funcController.jobType.value ==
-                                                    value
-                                                ? null
-                                                : value,
-                              ),
-                          ],
-                        ),
-                      ],
-                      if (!_serviceSearchSelected) ...[
-                        const SizedBox(height: 26),
-                        AppSectionLabel(text: 'Bandlik turi'.tr),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final (value, label) in _employmentTypes)
+                            for (final (value, label, isEmployment)
+                                in _workTypes)
                               _ChoicePill(
                                 label: label.tr,
                                 selected:
-                                    funcController.employmentType.value ==
-                                    value,
-                                onTap:
-                                    () =>
-                                        funcController.employmentType.value =
-                                            funcController
-                                                        .employmentType
-                                                        .value ==
-                                                    value
-                                                ? null
-                                                : value,
+                                    isEmployment
+                                        ? funcController.employmentType.value ==
+                                            value
+                                        : funcController.jobType.value == value,
+                                onTap: () {
+                                  if (isEmployment) {
+                                    final selected =
+                                        funcController.employmentType.value ==
+                                        value;
+                                    funcController.jobType.value = null;
+                                    funcController.employmentType.value =
+                                        selected ? null : value;
+                                  } else {
+                                    final selected =
+                                        funcController.jobType.value == value;
+                                    funcController.employmentType.value = null;
+                                    funcController.jobType.value =
+                                        selected ? null : value;
+                                  }
+                                },
                               ),
                           ],
                         ),
@@ -1404,18 +1409,18 @@ class _MainContentState extends State<MainContent> {
       label: 'Viloyat'.tr,
       value: funcController.selectedRegion.value,
       items: [
-          const DropdownMenuItem<int>(
-            value: -1,
-            child: Text('Butun O‘zbekiston'),
-          ),
-          ...funcController.regions
-              .map(
-                (region) => DropdownMenuItem<int>(
-                  value: region['id'] as int,
-                  child: Text(region['name'].toString(), maxLines: 1),
-                ),
-              )
-              .toList(),
+        const DropdownMenuItem<int>(
+          value: -1,
+          child: Text('Butun O‘zbekiston'),
+        ),
+        ...funcController.regions
+            .map(
+              (region) => DropdownMenuItem<int>(
+                value: region['id'] as int,
+                child: Text(region['name'].toString(), maxLines: 1),
+              ),
+            )
+            .toList(),
       ],
       onChanged: (value) async {
         if (value != null) {
@@ -1442,18 +1447,18 @@ class _MainContentState extends State<MainContent> {
       label: 'Shahar/Tuman'.tr,
       value: funcController.selectedDistrict.value ?? -1,
       items: [
-          const DropdownMenuItem<int>(
-            value: -1,
-            child: Text('Butun viloyat bo‘ylab'),
-          ),
-          ...funcController.districts
-              .map(
-                (district) => DropdownMenuItem<int>(
-                  value: district['id'] as int,
-                  child: Text(district['name'].toString(), maxLines: 1),
-                ),
-              )
-              .toList(),
+        const DropdownMenuItem<int>(
+          value: -1,
+          child: Text('Butun viloyat bo‘ylab'),
+        ),
+        ...funcController.districts
+            .map(
+              (district) => DropdownMenuItem<int>(
+                value: district['id'] as int,
+                child: Text(district['name'].toString(), maxLines: 1),
+              ),
+            )
+            .toList(),
       ],
       onChanged: (value) {
         if (value != null) {

@@ -38,17 +38,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.initState();
     themeController = Get.find<ThemeController>();
     profileController = Get.find<ProfileController>();
+    // Restore the persisted session before deciding whether account actions
+    // should be shown after a cold start.
+    profileController.funcController.getToken();
     _loadSettings();
     _loadVisibility();
   }
 
   Future<void> _loadVisibility() async {
+    if (!profileController.hasToken.value) return;
     final api = Get.find<ApiController>();
-    await api.getMe();
-    if (mounted) setState(() {
-      _extendedProfile = Get.find<FuncController>()
-          .userMe.value.data?.showExtendedProfile ?? false;
-    });
+    try {
+      await api.getMe();
+      if (mounted)
+        setState(() {
+          _extendedProfile =
+              Get.find<FuncController>()
+                  .userMe
+                  .value
+                  .data
+                  ?.showExtendedProfile ??
+              false;
+        });
+    } catch (_) {
+      // Account actions stay visible when profile visibility cannot load.
+    }
   }
 
   Future<void> _setVisibility(bool value) async {
@@ -157,7 +171,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 AppTile(
                   icon: LucideIcons.userRound,
                   title: 'Kengaytirilgan profil',
-                  subtitle: 'Suhbatdoshlarga email, tug‘ilgan sana va jinsni ko‘rsatish',
+                  subtitle:
+                      'Suhbatdoshlarga email, tug‘ilgan sana va jinsni ko‘rsatish',
                   trailing: Switch(
                     value: _extendedProfile,
                     onChanged: _savingVisibility ? null : _setVisibility,
