@@ -1444,7 +1444,7 @@ class _MainContentState extends State<MainContent> {
       items: [
           const DropdownMenuItem<int>(
             value: -1,
-            child: Text('Butun viloyat'),
+            child: Text('Butun viloyat bo‘ylab'),
           ),
           ...funcController.districts
               .map(

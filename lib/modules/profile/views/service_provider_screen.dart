@@ -564,7 +564,7 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                         decoration: const InputDecoration(labelText: 'Xizmat hududi'),
                         items: const [
                           DropdownMenuItem(value: 'COUNTRY', child: Text('Butun O‘zbekiston')),
-                          DropdownMenuItem(value: 'REGION', child: Text('Butun viloyat')),
+                          DropdownMenuItem(value: 'REGION', child: Text('Butun viloyat bo‘ylab')),
                           DropdownMenuItem(value: 'DISTRICT', child: Text('Shahar yoki tuman')),
                         ],
                         onChanged: (value) => setState(() => serviceScope = value ?? 'DISTRICT'),
