@@ -710,16 +710,6 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     final approved = listing.status == 'APPROVED';
     final active = listing.serviceAvailability == 'AVAILABLE';
     final busy = listing.serviceAvailability == 'BUSY';
-    final hasActiveOrder = orders.any(
-      (order) =>
-          order['service_post']?['id'] == listing.id &&
-          const [
-            'ACCEPTED',
-            'IN_PROGRESS',
-            'AWAITING_CUSTOMER_CONFIRMATION',
-            'DISPUTED',
-          ].contains(order['status']),
-    );
     return Card(
       child: Column(
         children: [
@@ -730,32 +720,18 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
               !approved
                   ? _serviceListingStatus(listing.status)
                   : busy
-                  ? (hasActiveOrder ? 'Faol buyurtma bor' : 'Bandman')
+                  ? 'Bandman'
                   : active
                   ? 'Asosiy va Qidiruvda ko‘rinadi'
                   : 'O‘chirilgan',
             ),
-            // Busy still means the service is enabled. Turning it off must
-            // remain possible while an existing order is in progress.
             value: active || busy,
             onChanged:
                 approved && enabled && !availabilityUpdating
-                    ? (value) {
-                      if (value && hasActiveOrder) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Buyurtma tugagach “Bo‘shman” holatini tanlang.',
-                            ),
-                          ),
-                        );
-                        return;
-                      }
-                      _setListingAvailability(
-                        listing,
-                        value ? 'AVAILABLE' : 'INACTIVE',
-                      );
-                    }
+                    ? (value) => _setListingAvailability(
+                      listing,
+                      value ? 'AVAILABLE' : 'INACTIVE',
+                    )
                     : null,
           ),
           if (approved && !availabilityUpdating)
@@ -765,36 +741,26 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                 for (final choice in const [
                   ('AVAILABLE', 'Bo‘shman'),
                   ('BUSY', 'Bandman'),
-                  ('INACTIVE', 'Faol emasman'),
                 ])
                   ChoiceChip(
-                    label: Text(choice.$2),
+                    label: Text(
+                      choice.$2,
+                      style: TextStyle(
+                        color:
+                            listing.serviceAvailability == choice.$1
+                                ? Theme.of(context).colorScheme.onPrimary
+                                : Theme.of(context).colorScheme.onSurface,
+                      ),
+                    ),
                     selected: listing.serviceAvailability == choice.$1,
+                    selectedColor: Theme.of(context).colorScheme.primary,
                     onSelected:
                         !enabled || availabilityUpdating
                             ? null
-                            : (_) {
-                              if (choice.$1 == 'AVAILABLE' && hasActiveOrder) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'Faol buyurtma tugagach “Bo‘shman” holatini tanlang.',
-                                    ),
-                                  ),
-                                );
-                                return;
-                              }
-                              _setListingAvailability(listing, choice.$1);
-                            },
+                            : (_) =>
+                                _setListingAvailability(listing, choice.$1),
                   ),
               ],
-            ),
-          if (hasActiveOrder)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 12),
-              child: Text(
-                'Buyurtma davom etadi. “Faol emasman” xizmatingizni qidiruvdan yashiradi; “Bo‘shman” buyurtma yakunlangach kuchga kiradi.',
-              ),
             ),
           Align(
             alignment: Alignment.centerRight,

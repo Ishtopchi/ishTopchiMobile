@@ -120,10 +120,6 @@ class MyProfileScreenState extends State<MyProfileScreen> {
   String _emailAddress(UserMe? user) {
     final contactEmail = user?.data?.contactEmail?.trim();
     if (contactEmail != null && contactEmail.isNotEmpty) return contactEmail;
-    for (final provider in user?.data?.authProviders ?? const []) {
-      final email = provider.email;
-      if (email != null && email.isNotEmpty) return email;
-    }
     return 'Kiritilmagan'.tr;
   }
 
@@ -609,60 +605,59 @@ class MyProfileScreenState extends State<MyProfileScreen> {
 
   Future<void> _editContactEmail(UserMe? user) async {
     final currentContact = user?.data?.contactEmail?.trim();
-    final displayedEmail = _emailAddress(user);
-    final controller = TextEditingController(
-      text:
-          currentContact?.isNotEmpty ?? false
-              ? currentContact!
-              : displayedEmail == 'Kiritilmagan'.tr
-              ? ''
-              : displayedEmail,
-    );
+    final controller = TextEditingController(text: currentContact ?? '');
     final formKey = GlobalKey<FormState>();
     final result = await Get.dialog<String>(
       Builder(
         builder:
             (dialogContext) => AlertDialog(
               title: Text('Email manzil'.tr),
-              content: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextFormField(
-                      controller: controller,
-                      keyboardType: TextInputType.emailAddress,
-                      autocorrect: false,
-                      decoration: InputDecoration(
-                        labelText: 'Email manzil'.tr,
-                        hintText: 'name@example.com',
-                        prefixIcon: const Icon(LucideIcons.mail),
+              content: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextFormField(
+                        controller: controller,
+                        maxLength: 254,
+                        keyboardType: TextInputType.emailAddress,
+                        autocorrect: false,
+                        decoration: InputDecoration(
+                          labelText: 'Email manzil'.tr,
+                          hintText: 'name@example.com',
+                          prefixIcon: const Icon(LucideIcons.mail),
+                        ),
+                        validator: (value) {
+                          final email = value?.trim() ?? '';
+                          if (email.isEmpty)
+                            return 'Email manzilini kiriting'.tr;
+                          if (!GetUtils.isEmail(email)) {
+                            return 'Email manzili noto‘g‘ri'.tr;
+                          }
+                          return null;
+                        },
                       ),
-                      validator: (value) {
-                        final email = value?.trim() ?? '';
-                        if (email.isEmpty) return 'Email manzilini kiriting'.tr;
-                        if (!GetUtils.isEmail(email)) {
-                          return 'Email manzili noto‘g‘ri'.tr;
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'Bu aloqa uchun email. Ilovaga kirish usulingiz o‘zgarmaydi.'
-                          .tr,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
+                      const SizedBox(height: 10),
+                      Text(
+                        'Bu aloqa uchun email. Ilovaga kirish usulingiz o‘zgarmaydi.'
+                            .tr,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      if (currentContact?.isNotEmpty ?? false) ...[
+                        const SizedBox(height: 12),
+                        TextButton.icon(
+                          onPressed: () => Navigator.of(dialogContext).pop(''),
+                          icon: const Icon(LucideIcons.trash2),
+                          label: Text('Emailni o‘chirish'.tr),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
               actions: [
-                if ((user?.data?.contactEmail?.isNotEmpty ?? false))
-                  TextButton(
-                    onPressed: () => Navigator.of(dialogContext).pop(''),
-                    child: Text('O‘chirish'.tr),
-                  ),
                 TextButton(
                   onPressed: () => Navigator.of(dialogContext).pop(),
                   child: Text('Bekor qilish'.tr),
@@ -676,6 +671,7 @@ class MyProfileScreenState extends State<MyProfileScreen> {
                   child: Text('Saqlash'.tr),
                 ),
               ],
+              actionsAlignment: MainAxisAlignment.end,
             ),
       ),
     );

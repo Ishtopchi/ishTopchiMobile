@@ -77,8 +77,13 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
     try {
       final orders = await _apiController.fetchMyServiceOrders();
       if (!mounted) return;
-      final matching = orders.where((order) =>
-          int.tryParse('${order['chat_room_id'] ?? ''}') == _room.id).toList();
+      final matching =
+          orders
+              .where(
+                (order) =>
+                    int.tryParse('${order['chat_room_id'] ?? ''}') == _room.id,
+              )
+              .toList();
       setState(() => _serviceOrder = matching.isEmpty ? null : matching.first);
     } catch (_) {
       // Oddiy suhbat xizmat API mavjud bo‘lmasa ham ishlaydi.
@@ -104,34 +109,57 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
     String? action;
     String? next;
     if (isProvider && status == 'NEW') {
-      action = 'Qabul qilish'; next = 'ACCEPTED';
+      action = 'Qabul qilish';
+      next = 'ACCEPTED';
     } else if (isProvider && ['ACCEPTED', 'IN_PROGRESS'].contains(status)) {
-      action = 'Bajarildi'; next = 'AWAITING_CUSTOMER_CONFIRMATION';
+      action = 'Bajarildi';
+      next = 'AWAITING_CUSTOMER_CONFIRMATION';
     } else if (!isProvider && status == 'AWAITING_CUSTOMER_CONFIRMATION') {
-      action = 'Yakunlanganini tasdiqlash'; next = 'COMPLETED';
+      action = 'Yakunlanganini tasdiqlash';
+      next = 'COMPLETED';
     }
     return Card(
       margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Xizmat: ${order['service_post']?['title'] ?? ''}',
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelLarge),
-          Text(status == 'AWAITING_CUSTOMER_CONFIRMATION'
-              ? 'Mijoz tasdig‘i kutilmoqda'
-              : status == 'COMPLETED' ? 'Yakunlandi'
-              : status == 'ACCEPTED' ? 'Qabul qilindi'
-              : status == 'NEW' ? 'Yangi buyurtma' : status),
-          if (action != null)
-            Align(alignment: Alignment.centerRight,
-              child: TextButton(onPressed: () => _changeServiceOrder(next!),
-                child: Text(action))),
-          if (status == 'COMPLETED')
-            Align(alignment: Alignment.centerRight,
-              child: TextButton(onPressed: () => Get.to(() => const ServiceProviderScreen()),
-                child: const Text('Baholash va buyurtma tafsilotlari'))),
-        ]),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Xizmat: ${order['service_post']?['title'] ?? ''}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
+            Text(
+              status == 'AWAITING_CUSTOMER_CONFIRMATION'
+                  ? 'Mijoz tasdig‘i kutilmoqda'
+                  : status == 'COMPLETED'
+                  ? 'Yakunlandi'
+                  : status == 'ACCEPTED'
+                  ? 'Qabul qilindi'
+                  : status == 'NEW'
+                  ? 'Yangi buyurtma'
+                  : status,
+            ),
+            if (action != null)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => _changeServiceOrder(next!),
+                  child: Text(action),
+                ),
+              ),
+            if (status == 'COMPLETED')
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => Get.to(() => const ServiceProviderScreen()),
+                  child: const Text('Baholash va buyurtma tafsilotlari'),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -376,30 +404,30 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
       title: InkWell(
         onTap: _showOtherUserProfile,
         child: Row(
-        children: [
-          CircleAvatar(
-            radius: 18,
-            backgroundColor: colors.primary.withValues(alpha: 0.14),
-            child: Text(
-              (_otherUser.firstName?.isNotEmpty ?? false)
-                  ? _otherUser.firstName![0].toUpperCase()
-                  : 'U',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: colors.primary,
+          children: [
+            CircleAvatar(
+              radius: 18,
+              backgroundColor: colors.primary.withValues(alpha: 0.14),
+              child: Text(
+                (_otherUser.firstName?.isNotEmpty ?? false)
+                    ? _otherUser.firstName![0].toUpperCase()
+                    : 'U',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: colors.primary,
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 11),
-          Expanded(
-            child: Text(
-              _otherUser.firstName ?? 'User',
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleLarge?.copyWith(fontSize: 17),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Text(
+                _otherUser.firstName ?? 'User',
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleLarge?.copyWith(fontSize: 17),
+              ),
             ),
-          ),
-        ],
+          ],
         ),
       ),
     );
@@ -412,22 +440,96 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
       final district = profile['district'] as Map?;
       final region = district?['region'] as Map?;
       final extended = profile['show_extended_profile'] == true;
-      showDialog<void>(context: context, builder: (context) => AlertDialog(
-        title: Text('${profile['first_name'] ?? ''} ${profile['last_name'] ?? ''}'.trim()),
-        content: Column(mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(profile['verified'] == true ? 'Tasdiqlangan akkaunt' : 'Akkaunt'),
-            if (district != null) Text('Hudud: ${district['name']}, ${region?['name'] ?? ''}'),
-            if (extended && profile['contact_email'] != null)
-              Text('Email: ${profile['contact_email']}'),
-            if (extended && profile['birth_date'] != null)
-              Text('Tug‘ilgan sana: ${profile['birth_date']}'),
-            if (extended && profile['gender'] != null)
-              Text('Jins: ${profile['gender']}'),
-          ]),
-        actions: [TextButton(onPressed: () => Navigator.pop(context),
-          child: const Text('Yopish'))],
-      ));
+      final name =
+          '${profile['first_name'] ?? ''} ${profile['last_name'] ?? ''}'.trim();
+      final colors = Theme.of(context).colorScheme;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder:
+              (profileContext) => Scaffold(
+                appBar: AppBar(title: const Text('Suhbatdosh profili')),
+                body: SafeArea(
+                  child: ListView(
+                    padding: const EdgeInsets.all(20),
+                    children: [
+                      Center(
+                        child: CircleAvatar(
+                          radius: 42,
+                          backgroundColor: colors.primaryContainer,
+                          child: Text(
+                            name.isEmpty ? '?' : name[0].toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 32,
+                              color: colors.onPrimaryContainer,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Center(
+                        child: Text(
+                          name.isEmpty ? 'Foydalanuvchi' : name,
+                          style:
+                              Theme.of(profileContext).textTheme.headlineSmall,
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Center(
+                        child: Text(
+                          profile['verified'] == true
+                              ? 'Tasdiqlangan akkaunt'
+                              : 'Akkaunt',
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      if (district != null)
+                        ListTile(
+                          leading: const Icon(LucideIcons.mapPin),
+                          title: const Text('Hudud'),
+                          subtitle: Text(
+                            '${district['name']}${region?['name'] == null ? '' : ', ${region?['name']}'}',
+                          ),
+                        ),
+                      if (profile['createdAt'] != null)
+                        ListTile(
+                          leading: const Icon(LucideIcons.calendarDays),
+                          title: const Text('A’zo bo‘lgan sana'),
+                          subtitle: Text(
+                            '${profile['createdAt']}'.split('T').first,
+                          ),
+                        ),
+                      if (extended &&
+                          '${profile['contact_email'] ?? ''}'.isNotEmpty)
+                        ListTile(
+                          leading: const Icon(LucideIcons.mail),
+                          title: const Text('Email'),
+                          subtitle: Text('${profile['contact_email']}'),
+                        ),
+                      if (extended && profile['birth_date'] != null)
+                        ListTile(
+                          leading: const Icon(LucideIcons.cake),
+                          title: const Text('Tug‘ilgan sana'),
+                          subtitle: Text('${profile['birth_date']}'),
+                        ),
+                      if (extended && profile['gender'] != null)
+                        ListTile(
+                          leading: const Icon(LucideIcons.userRound),
+                          title: const Text('Jins'),
+                          subtitle: Text('${profile['gender']}'),
+                        ),
+                      const SizedBox(height: 24),
+                      FilledButton.icon(
+                        onPressed: () => Navigator.of(profileContext).pop(),
+                        icon: const Icon(LucideIcons.messageCircle),
+                        label: const Text('Suhbatga qaytish'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+        ),
+      );
     } catch (_) {
       Get.snackbar('Xatolik', 'Suhbatdosh profilini ochib bo‘lmadi.');
     }
@@ -980,7 +1082,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
         ),
         // Input field container
         Container(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 22),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           decoration: BoxDecoration(
             color: colors.surface,
             // Panel mazmundan nozik chiziq bilan ajraladi.

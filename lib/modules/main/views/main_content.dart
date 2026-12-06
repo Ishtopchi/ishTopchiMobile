@@ -1556,8 +1556,12 @@ class _MainContentState extends State<MainContent> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
+    // Regions can refresh while the sheet is open. A stale selected ID makes
+    // DropdownButtonFormField throw and hides the entire filter content.
+    final matchingItems = items.where((item) => item.value == value).length;
+    final safeValue = matchingItems == 1 ? value : null;
     return DropdownButtonFormField2<T>(
-      value: value,
+      value: safeValue,
       isExpanded: true,
       decoration: InputDecoration(labelText: label),
       dropdownStyleData: DropdownStyleData(
