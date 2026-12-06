@@ -76,9 +76,13 @@ class _SupportScreenState extends State<SupportScreen> {
 
   void _launchURL(String url) async {
     final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } else {
+    try {
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (opened) return;
+    } catch (_) {
+      // The same visible error is used when the device has no matching app.
+    }
+    if (mounted) {
       Get.snackbar(
         'Xatolik'.tr,
         'Havola ochilmadi'.tr,
