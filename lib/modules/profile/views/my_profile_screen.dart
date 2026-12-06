@@ -12,7 +12,9 @@ import '../../../core/services/show_toast.dart';
 import 'edit_profile_screen.dart';
 import 'privacy_screen.dart';
 import 'my_resumes_screen.dart';
+import 'my_posts_screen.dart';
 import 'service_provider_screen.dart';
+import 'support_screen.dart';
 import 'phone_link_dialog.dart';
 
 /// Foydalanuvchining oʻz profili: statistika va maʼlumotlar.
@@ -143,7 +145,13 @@ class MyProfileScreenState extends State<MyProfileScreen> {
           AppSectionLabel(text: 'Tezkor statistika'.tr),
           AppReveal(delay: AppReveal.step(1), child: _buildStats(user)),
           const SizedBox(height: 14),
-          AppSectionLabel(text: 'Mening rezyumelarim'.tr),
+          AppSectionLabel(text: 'Faoliyatim'.tr),
+          AppTile(
+            icon: LucideIcons.megaphone,
+            title: 'E’lonlarim'.tr,
+            subtitle: 'Ko‘rishlar, tahrirlash va e’lon holati'.tr,
+            onTap: () => Get.to(() => const MyPostsScreen()),
+          ),
           AppTile(
             icon: LucideIcons.fileText,
             title: 'Rezyumelarim'.tr,
@@ -167,8 +175,6 @@ class MyProfileScreenState extends State<MyProfileScreen> {
             ),
             onTap: () => Get.to(() => const MyResumesScreen()),
           ),
-          const SizedBox(height: 10),
-          AppSectionLabel(text: 'Mening faoliyatim'.tr),
           AppTile(
             icon: LucideIcons.wrench,
             title: 'Xizmat profilim va buyurtmalar'.tr,
@@ -176,9 +182,16 @@ class MyProfileScreenState extends State<MyProfileScreen> {
                 'Xizmatlaringiz, holatingiz va buyurtmalarni boshqaring'.tr,
             onTap: () => Get.to(() => const ServiceProviderScreen()),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 4),
           AppSectionLabel(text: 'Tezkor funksiyalar'.tr),
           _buildQuickAccess(user),
+          const SizedBox(height: 10),
+          AppTile(
+            icon: LucideIcons.headset,
+            title: 'Qo‘llab-quvvatlash'.tr,
+            subtitle: 'Telefon yoki Telegram orqali bog‘lanish'.tr,
+            onTap: () => Get.to(() => const SupportScreen()),
+          ),
           const SizedBox(height: 10),
         ],
       );

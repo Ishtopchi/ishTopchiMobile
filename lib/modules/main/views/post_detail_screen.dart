@@ -564,10 +564,13 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                   onTap: () async {
                     Navigator.of(sheetContext).pop();
                     try {
-                      await launchUrl(
+                      final opened = await launchUrl(
                         Uri(scheme: 'tel', path: phone),
                         mode: LaunchMode.externalApplication,
                       );
+                      if (opened && widget.post.id != null) {
+                        await apiController.recordPhoneInterest(widget.post.id!);
+                      }
                     } catch (_) {
                       Get.snackbar('Xatolik', 'Telefon ilovasi ochilmadi');
                     }

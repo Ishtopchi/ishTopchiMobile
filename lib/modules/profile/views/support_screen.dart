@@ -4,7 +4,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../common/widgets/app_ui.dart';
 import '../../../config/theme/app_colors.dart';
-import '../../../config/theme/app_theme.dart';
 import '../controllers/profile_controller.dart';
 
 /// Qoʻllab-quvvatlash.
@@ -70,16 +69,6 @@ class _SupportScreenState extends State<SupportScreen> {
               onTap: () => _launchURL('https://ishtopchi.uz/guide'),
             ),
           ),
-          const SizedBox(height: 22),
-          AppReveal(
-            delay: const Duration(milliseconds: 250),
-            child: AppButton(
-              label: 'Yordam so‘rash'.tr,
-              leading: const Icon(LucideIcons.messageSquarePlus),
-              filled: true,
-              onPressed: () => _showSupportRequestDialog(context),
-            ),
-          ),
         ],
       ),
     );
@@ -97,76 +86,5 @@ class _SupportScreenState extends State<SupportScreen> {
         backgroundColor: AppColors.red,
       );
     }
-  }
-
-  void _showSupportRequestDialog(BuildContext context) {
-    final TextEditingController messageController = TextEditingController();
-
-    showDialog(
-      context: context,
-      builder: (context) {
-        final theme = Theme.of(context);
-
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 28),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Yordam so‘rash'.tr, style: theme.textTheme.titleLarge),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: messageController,
-                  maxLines: 4,
-                  style: theme.textTheme.bodyMedium,
-                  decoration: InputDecoration(labelText: 'Xabar'.tr),
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: Text('Bekor qilish'.tr),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: () {
-                        if (messageController.text.isNotEmpty) {
-                          // Yordam so'rovini yuborish logikasi (masalan, API so'rovi)
-                          Navigator.pop(context);
-                          Get.snackbar(
-                            'Muvaffaqiyatli'.tr,
-                            'Yordam so‘rovi yuborildi'.tr,
-                            colorText: AppColors.textColor,
-                            backgroundColor: AppColors.primaryColor.withAlpha(
-                              100,
-                            ),
-                          );
-                        }
-                      },
-                      style: FilledButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(
-                            AppTheme.radiusControl,
-                          ),
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 22,
-                          vertical: 14,
-                        ),
-                      ),
-                      child: Text('Yuborish'.tr),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
   }
 }

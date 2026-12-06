@@ -932,8 +932,7 @@ class ApiController extends GetxController {
       if (page == 1) {
         funcController.hasMore.value = true;
       }
-      String url =
-          '$_baseUrl/posts?page=$page&limit=$limit&user_id=${funcController.userMe.value.data?.id}';
+      String url = '$_baseUrl/posts/mine?page=$page&limit=$limit';
       if (search != null && search.isNotEmpty) {
         url += '&search=$search';
       }
@@ -991,6 +990,10 @@ class ApiController extends GetxController {
             post.content = changes['content'] as String;
           if (changes['is_open'] is bool)
             post.isOpen = changes['is_open'] as bool;
+          if (post.postType != 'SERVICE' &&
+              (changes.containsKey('title') || changes.containsKey('content'))) {
+            post.status = 'PENDING';
+          }
           funcController.mePosts.refresh();
         }
         return true;
@@ -1019,6 +1022,17 @@ class ApiController extends GetxController {
       debugPrint('E’lon o‘chirilmadi: $e');
     }
     return false;
+  }
+
+  Future<void> recordPhoneInterest(int postId) async {
+    try {
+      await _dio.post(
+        '$_baseUrl/posts/$postId/phone-interest',
+        options: Options(headers: _serviceAuthHeaders),
+      );
+    } catch (e) {
+      debugPrint('Telefon ochilishi sanalmadi: $e');
+    }
   }
 
   Future<bool> createPost(
@@ -1722,16 +1736,23 @@ class ApiController extends GetxController {
   }
 
   // Resume o'chirish
-  Future<void> deleteResume(int resumeId) async {
+  Future<bool> deleteResume(int resumeId) async {
     try {
       funcController.isLoading.value = true;
+      final token = funcController.getToken()?.trim() ?? '';
+      if (token.isEmpty) {
+        ShowToast.show(
+          'Kirish talab qilinadi',
+          'Rezyumeni o‘chirish uchun qayta kiring.',
+          3,
+          1,
+        );
+        return false;
+      }
       final response = await _dio.delete(
         '$_baseUrl/resumes/$resumeId',
         options: Options(
-          headers: {
-            'accept': '*/*',
-            'Authorization': 'Bearer ${funcController.globalToken.value}',
-          },
+          headers: {'accept': '*/*', 'Authorization': 'Bearer $token'},
         ),
       );
       if (response.statusCode == 200 || response.statusCode == 204) {
@@ -1741,7 +1762,12 @@ class ApiController extends GetxController {
           3,
           1,
         );
+        funcController.resumes.removeWhere((resume) => resume.id == resumeId);
+        funcController
+            .totalResumes
+            .value = (funcController.totalResumes.value - 1).clamp(0, 1 << 31);
         await fetchMeResumes(page: 1); // Ro'yxatni yangilash
+        return true;
       } else {
         ShowToast.show(
           'Xatolik',
@@ -1749,10 +1775,12 @@ class ApiController extends GetxController {
           3,
           1,
         );
+        return false;
       }
     } catch (e) {
-      ShowToast.show('Xatolik', 'Resume o‘chirishda xato: $e', 3, 1);
+      ShowToast.show('Xatolik', 'Rezyumeni o‘chirib bo‘lmadi.', 3, 1);
       debugPrint('deleteResume xatolik: $e');
+      return false;
     } finally {
       funcController.isLoading.value = false;
     }

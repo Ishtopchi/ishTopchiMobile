@@ -144,10 +144,10 @@ class MyResumesScreenState extends State<MyResumesScreen> {
           FilledButton(
             onPressed: () async {
               if (resumeId != null) {
-                await apiController.deleteResume(resumeId);
+                final deleted = await apiController.deleteResume(resumeId);
                 // `State.context` — shuning uchun State'ning `mounted` i.
                 if (!mounted) return;
-                Navigator.of(context).pop();
+                if (deleted) Navigator.of(context).pop();
               }
             },
             style: FilledButton.styleFrom(

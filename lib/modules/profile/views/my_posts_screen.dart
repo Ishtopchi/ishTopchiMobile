@@ -19,6 +19,8 @@ class MyPostsScreen extends StatefulWidget {
 }
 
 class MyPostsScreenState extends State<MyPostsScreen> {
+  int _page = 1;
+  String _search = '';
   final FuncController funcController = Get.put(FuncController());
   final ApiController apiController = Get.find<ApiController>();
   final RefreshController refreshController = RefreshController(
@@ -29,6 +31,8 @@ class MyPostsScreenState extends State<MyPostsScreen> {
   @override
   void initState() {
     super.initState();
+    funcController.hasMore.value = true;
+    funcController.mePosts.clear();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadMyPosts();
     });
@@ -47,8 +51,8 @@ class MyPostsScreenState extends State<MyPostsScreen> {
     try {
       funcController.isLoading.value = true;
       await apiController.fetchMyPosts(
-        page: funcController.currentPage.value,
-        search: funcController.searchQuery.value,
+        page: _page,
+        search: _search,
       );
     } catch (e) {
       debugPrint('Xatolik: $e');
@@ -62,7 +66,7 @@ class MyPostsScreenState extends State<MyPostsScreen> {
 
   // E‘lonlarni yangilash
   void _onRefresh() async {
-    funcController.currentPage.value = 1;
+    _page = 1;
     funcController.hasMore.value = true;
     funcController.mePosts.clear();
     await _loadMyPosts();
@@ -72,7 +76,7 @@ class MyPostsScreenState extends State<MyPostsScreen> {
   // Qo‘shimcha e‘lonlarni yuklash
   void _onLoading() async {
     if (funcController.hasMore.value && !funcController.isLoading.value) {
-      funcController.currentPage.value++;
+      _page++;
       await _loadMyPosts();
       refreshController.loadComplete();
     } else {
@@ -176,8 +180,8 @@ class MyPostsScreenState extends State<MyPostsScreen> {
         contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 15),
       ),
       onChanged: (value) async {
-        funcController.searchQuery.value = value;
-        funcController.currentPage.value = 1;
+        _search = value;
+        _page = 1;
         funcController.hasMore.value = true;
         funcController.mePosts.clear();
         await _loadMyPosts();

@@ -49,6 +49,7 @@ class MeData implements MePostInterface {
   String? status;
   @override
   int? views;
+  int? phoneInterestCount;
   @override
   String? jobType;
   @override
@@ -80,6 +81,7 @@ class MeData implements MePostInterface {
     this.isOpen,
     this.status,
     this.views,
+    this.phoneInterestCount,
     this.jobType,
     this.employmentType,
     this.postType,
@@ -103,6 +105,7 @@ class MeData implements MePostInterface {
     isOpen = json['is_open'];
     status = json['status'];
     views = json['views'];
+    phoneInterestCount = (json['phone_interest_count'] as num?)?.toInt();
     jobType = json['job_type'];
     employmentType = json['employment_type'];
     postType = json['post_type'] ?? 'JOB';
@@ -131,6 +134,7 @@ class MeData implements MePostInterface {
     data['is_open'] = isOpen;
     data['status'] = status;
     data['views'] = views;
+    data['phone_interest_count'] = phoneInterestCount;
     data['job_type'] = jobType;
     data['employment_type'] = employmentType;
     data['post_type'] = postType;

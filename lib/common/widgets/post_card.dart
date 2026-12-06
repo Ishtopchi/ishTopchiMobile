@@ -244,6 +244,8 @@ class PostCard extends StatelessWidget {
               right: 8,
               child: _buildActionBadge(context, apiController, funcController),
             ),
+            if (mePost)
+              Positioned(top: 8, left: 8, child: _buildOwnStatus(context)),
           ],
         ),
         // Katak balandligi [gridDelegate] da oʻlchangan — mazmun aynan
@@ -296,6 +298,7 @@ class PostCard extends StatelessWidget {
               ),
             ],
           ),
+          if (mePost) ...[const SizedBox(height: 8), _buildOwnStatus(context)],
           const SizedBox(height: 12),
           _buildListTags(context),
           const SizedBox(height: 10),
@@ -430,7 +433,11 @@ class PostCard extends StatelessWidget {
                 const SizedBox(width: 4),
                 Tooltip(
                   message: 'Tasdiqlangan foydalanuvchi'.tr,
-                  child: Icon(LucideIcons.badgeCheck, size: 15, color: colors.primary),
+                  child: Icon(
+                    LucideIcons.badgeCheck,
+                    size: 15,
+                    color: colors.primary,
+                  ),
                 ),
               ],
             ],
@@ -496,23 +503,35 @@ class PostCard extends StatelessWidget {
     // Ikkala qism ham moslashuvchan: oddiy holatda toʻliq koʻrinadi, juda
     // tor ekran yoki katta shriftda esa oxiridan qisqaradi — qator hech
     // qachon toshmaydi. Koʻrishlar soniga koʻproq joy beriladi.
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Flexible(
-          flex: 2,
-          child: item(LucideIcons.clock, _relativeDate(post.createdAt)),
-        ),
-        Flexible(
-          flex: 3,
-          child: Padding(
-            padding: const EdgeInsets.only(left: 12),
-            child: item(
-              LucideIcons.eye,
-              '${_groupDigits(post.views ?? 0)} ${'ko‘rish'.tr}',
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Flexible(
+              flex: 2,
+              child: item(LucideIcons.clock, _relativeDate(post.createdAt)),
             ),
-          ),
+            Flexible(
+              flex: 3,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: item(
+                  LucideIcons.eye,
+                  '${_groupDigits(post.views ?? 0)} ${'ko‘rish'.tr}',
+                ),
+              ),
+            ),
+          ],
         ),
+        if (mePost && post is MeData) ...[
+          const SizedBox(height: 7),
+          item(
+            LucideIcons.phone,
+            '${(post as MeData).phoneInterestCount ?? 0} ta foydalanuvchi telefon ilovasini ochdi',
+          ),
+        ],
       ],
     );
   }
@@ -778,7 +797,11 @@ class PostCard extends StatelessWidget {
             if (post.user?.verified == true)
               Tooltip(
                 message: 'Tasdiqlangan foydalanuvchi'.tr,
-                child: Icon(LucideIcons.badgeCheck, size: 16, color: colors.primary),
+                child: Icon(
+                  LucideIcons.badgeCheck,
+                  size: 16,
+                  color: colors.primary,
+                ),
               ),
           ],
         ),
@@ -787,7 +810,9 @@ class PostCard extends StatelessWidget {
         // yoʻq, shuning uchun eng tor katakda ham toshmaydi — ortiqchasi
         // oxiridan qisqaradi.
         Text(
-          '$date  ·  ${_groupDigits(post.views ?? 0)} ${'ko‘rish'.tr}',
+          mePost && post is MeData
+              ? '${_groupDigits(post.views ?? 0)} ${'ko‘rish'.tr} · ${(post as MeData).phoneInterestCount ?? 0} telefon'
+              : '$date  ·  ${_groupDigits(post.views ?? 0)} ${'ko‘rish'.tr}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: _statStyle(theme),
@@ -816,7 +841,9 @@ class PostCard extends StatelessWidget {
                 backgroundColor: colors.primary.withValues(alpha: 0.12),
                 foregroundColor: colors.primary,
                 padding: const EdgeInsets.symmetric(horizontal: 5),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
               onPressed: () => _editOwnPost(context),
               child: Text('Tahrirlash'.tr, style: _editLabelStyle),
@@ -829,13 +856,42 @@ class PostCard extends StatelessWidget {
                 backgroundColor: colors.onSurface.withValues(alpha: 0.07),
                 foregroundColor: colors.onSurface,
                 padding: const EdgeInsets.symmetric(horizontal: 5),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
               onPressed: () => _togglePostVisibility(context),
-              child: Text(post.isOpen == true ? 'Yopish'.tr : 'Ochish'.tr, style: _editLabelStyle),
+              child: Text(
+                post.isOpen == true ? 'Yopish'.tr : 'Ochish'.tr,
+                style: _editLabelStyle,
+              ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildOwnStatus(BuildContext context) {
+    final status = post.status?.toUpperCase();
+    final label =
+        post.isOpen != true
+            ? 'Yopilgan'
+            : status == 'PENDING'
+            ? 'Tekshiruvda'
+            : status == 'REJECTED'
+            ? 'Rad etilgan'
+            : 'Faol';
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.outline.withValues(alpha: .25)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Text(label, style: Theme.of(context).textTheme.labelSmall),
       ),
     );
   }
@@ -871,14 +927,21 @@ class PostCard extends StatelessWidget {
         onPressed: () async {
           final confirmed = await showDialog<bool>(
             context: context,
-            builder: (dialogContext) => AlertDialog(
-              title: Text('E’lonni o‘chirasizmi?'.tr),
-              content: Text('Bu amalni ortga qaytarib bo‘lmaydi.'.tr),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text('Bekor qilish'.tr)),
-                FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text('O‘chirish'.tr)),
-              ],
-            ),
+            builder:
+                (dialogContext) => AlertDialog(
+                  title: Text('E’lonni o‘chirasizmi?'.tr),
+                  content: Text('Bu amalni ortga qaytarib bo‘lmaydi.'.tr),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext, false),
+                      child: Text('Bekor qilish'.tr),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(dialogContext, true),
+                      child: Text('O‘chirish'.tr),
+                    ),
+                  ],
+                ),
           );
           if (confirmed != true || post.id == null) return;
           final deleted = await apiController.deleteMyPost(post.id!.toInt());
@@ -923,30 +986,50 @@ class PostCard extends StatelessWidget {
     final content = TextEditingController(text: post.content?.toString() ?? '');
     final shouldSave = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('E’lonni tahrirlash'.tr),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: title, decoration: InputDecoration(labelText: 'Sarlavha'.tr)),
-              const SizedBox(height: 12),
-              TextField(controller: content, minLines: 3, maxLines: 6, decoration: InputDecoration(labelText: 'Tavsif'.tr)),
+      builder:
+          (dialogContext) => AlertDialog(
+            title: Text('E’lonni tahrirlash'.tr),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: title,
+                    decoration: InputDecoration(labelText: 'Sarlavha'.tr),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: content,
+                    minLines: 3,
+                    maxLines: 6,
+                    decoration: InputDecoration(labelText: 'Tavsif'.tr),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: Text('Bekor qilish'.tr),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text('Saqlash'.tr),
+              ),
             ],
           ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text('Bekor qilish'.tr)),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text('Saqlash'.tr)),
-        ],
-      ),
     );
-    if (shouldSave == true && title.text.trim().isNotEmpty && content.text.trim().isNotEmpty) {
+    if (shouldSave == true &&
+        title.text.trim().isNotEmpty &&
+        content.text.trim().isNotEmpty) {
       final saved = await Get.find<ApiController>().updateMyPost(
         post.id!.toInt(),
         {'title': title.text.trim(), 'content': content.text.trim()},
       );
-      Get.snackbar(saved ? 'Saqlandi'.tr : 'Xatolik'.tr, saved ? 'E’lon yangilandi'.tr : 'E’lon yangilanmadi'.tr);
+      Get.snackbar(
+        saved ? 'Saqlandi'.tr : 'Xatolik'.tr,
+        saved ? 'E’lon yangilandi'.tr : 'E’lon yangilanmadi'.tr,
+      );
     }
     title.dispose();
     content.dispose();
