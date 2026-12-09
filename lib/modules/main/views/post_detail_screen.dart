@@ -42,6 +42,7 @@ class _PostDetailScreenState extends State<PostDetailScreen>
   late final PostDetailController controller;
   late final AnimatedMapController mapController;
   Map<String, dynamic>? serviceSummary;
+  Map<String, dynamic>? myReport;
 
   @override
   void initState() {
@@ -60,6 +61,11 @@ class _PostDetailScreenState extends State<PostDetailScreen>
       controller.setInitialLocation(LatLng(latitude, longitude));
     }
     ApiController().fetchPostById(widget.post.id!.toInt());
+    if (funcController.getToken()?.isNotEmpty == true) {
+      apiController.fetchMyPostReport(widget.post.id!.toInt()).then((report) {
+        if (mounted) setState(() => myReport = report);
+      }).catchError((_) {});
+    }
     final providerId = widget.post.serviceProvider?.id;
     if (widget.post.postType == 'SERVICE' && providerId != null) {
       apiController
@@ -106,9 +112,11 @@ class _PostDetailScreenState extends State<PostDetailScreen>
     int postId,
   ) {
     final TextEditingController complaintController = TextEditingController();
+    var submitting = false;
+    String? error;
 
     Get.dialog(
-      _DialogShell(
+      StatefulBuilder(builder: (dialogContext, setDialogState) => _DialogShell(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -132,29 +140,44 @@ class _PostDetailScreenState extends State<PostDetailScreen>
               ),
             ),
             const SizedBox(height: 6),
+            if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             // Tugmalar
             _DialogActions(
               cancelLabel: 'Bekor qilish'.tr,
-              onCancel: () => Navigator.of(context, rootNavigator: true).pop(),
-              confirmLabel: 'Yuborish'.tr,
+              onCancel: () {
+                if (!submitting) {
+                  Navigator.of(dialogContext, rootNavigator: true).pop();
+                }
+              },
+              confirmLabel: submitting ? 'Yuborilmoqda…' : 'Yuborish'.tr,
               onConfirm: () async {
-                Navigator.of(context, rootNavigator: true).pop();
-                if (complaintController.text.trim().isEmpty) {
-                  ShowToast.show(
-                    'Xatolik'.tr,
-                    'Iltimos, shikoyat matnini kiriting'.tr,
-                    1,
-                    1,
-                  );
+                if (submitting) return;
+                final message = complaintController.text.trim();
+                if (message.isEmpty) {
+                  setDialogState(() => error = 'Iltimos, shikoyat matnini kiriting'.tr);
                   return;
                 }
-                // Get.back();
+                if (funcController.getToken()?.isNotEmpty != true) {
+                  setDialogState(() => error = 'Shikoyat yuborish uchun hisobingizga kiring.');
+                  return;
+                }
+                setDialogState(() { submitting = true; error = null; });
+                try {
+                  final report = await apiController.reportPost(postId, message);
+                  if (mounted) setState(() => myReport = report);
+                  if (dialogContext.mounted) Navigator.of(dialogContext, rootNavigator: true).pop();
+                } catch (_) {
+                  if (dialogContext.mounted) setDialogState(() {
+                    submitting = false;
+                    error = 'Shikoyat yuborilmadi. Qayta urinib ko‘ring.';
+                  });
+                }
               },
             ),
           ],
         ),
-      ),
-    );
+      )),
+    ).whenComplete(complaintController.dispose);
   }
 
   void _showLoginPromptDialog(BuildContext context) {
@@ -1193,14 +1216,21 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                         ),
                         const Spacer(),
                         TextButton.icon(
-                          onPressed:
-                              () => _showComplaintDialog(
+                          onPressed: myReport?['status'] == 'PENDING'
+                              ? null
+                              : () => _showComplaintDialog(
                                 context,
                                 apiController,
                                 widget.post.id!,
                               ),
                           icon: const Icon(LucideIcons.circleAlert, size: 15),
-                          label: Text('Shikoyat qilish'.tr),
+                          label: Text(myReport == null
+                              ? 'Shikoyat qilish'.tr
+                              : switch (myReport!['status']) {
+                                  'RESOLVED' => 'Shikoyat ko‘rib chiqildi',
+                                  'REJECTED' => 'Shikoyat rad etildi',
+                                  _ => 'Shikoyat ko‘rib chiqilmoqda',
+                                }),
                           style: TextButton.styleFrom(
                             foregroundColor: colors.error,
                             padding: const EdgeInsets.symmetric(horizontal: 8),

@@ -2026,6 +2026,26 @@ class ApiController extends GetxController {
         .toList();
   }
 
+  Future<Map<String, dynamic>?> fetchMyPostReport(int postId) async {
+    final response = await _dio.get(
+      '$_baseUrl/report/mine/post/$postId',
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    final data = response.data is Map ? response.data['data'] : null;
+    return data is Map ? Map<String, dynamic>.from(data) : null;
+  }
+
+  Future<Map<String, dynamic>> reportPost(int postId, String message) async {
+    final response = await _dio.post(
+      '$_baseUrl/report',
+      data: {'target_type': 'POST', 'target_id': postId, 'message': message.trim()},
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    final data = response.data is Map ? response.data['data'] : null;
+    if (data is! Map) throw StateError('Report response missing');
+    return Map<String, dynamic>.from(data);
+  }
+
   Future<void> withdrawApplication(int id) async {
     await _dio.patch(
       '$_baseUrl/applications/$id/withdraw',
