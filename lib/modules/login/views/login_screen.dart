@@ -36,6 +36,7 @@ class LoginScreenState extends State<LoginScreen> {
 
   bool _registerMode = false;
   bool _sendingCode = false;
+  String? _codeError;
 
   @override
   void dispose() {
@@ -47,7 +48,12 @@ class LoginScreenState extends State<LoginScreen> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _sendingCode = true);
     try {
-      await apiController.generateOtp(_phoneFormatter.getUnmaskedText());
+      final sent = await apiController.generateOtp(_phoneFormatter.getUnmaskedText());
+      if (mounted) {
+        setState(() => _codeError = sent
+            ? null
+            : 'Kod yuborilmadi. Internet va telefon raqamini tekshirib, qayta urinib ko‘ring.');
+      }
     } finally {
       if (mounted) setState(() => _sendingCode = false);
     }
@@ -264,6 +270,10 @@ class LoginScreenState extends State<LoginScreen> {
                                   loading: _sendingCode,
                                   onPressed: _sendingCode ? null : _sendCode,
                                 ),
+                                if (_codeError != null) ...[
+                                  const SizedBox(height: 10),
+                                  Text(_codeError!, style: TextStyle(color: colors.error)),
+                                ],
                               ],
                             ),
                           ),
@@ -293,6 +303,14 @@ class LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 12),
                           _buildSocialButtons(),
+                          Obx(() {
+                            final message = controller.errorMessage.value;
+                            if (message == null) return const SizedBox.shrink();
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 10),
+                              child: Text(message, style: TextStyle(color: colors.error)),
+                            );
+                          }),
                           const SizedBox(height: 22),
                           Text(
                             _registerMode

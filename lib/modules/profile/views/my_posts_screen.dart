@@ -21,6 +21,7 @@ class MyPostsScreen extends StatefulWidget {
 class MyPostsScreenState extends State<MyPostsScreen> {
   int _page = 1;
   String _search = '';
+  String? _loadError;
   final FuncController funcController = Get.put(FuncController());
   final ApiController apiController = Get.find<ApiController>();
   final RefreshController refreshController = RefreshController(
@@ -50,15 +51,14 @@ class MyPostsScreenState extends State<MyPostsScreen> {
   Future<void> _loadMyPosts() async {
     try {
       funcController.isLoading.value = true;
+      if (mounted) setState(() => _loadError = null);
       await apiController.fetchMyPosts(
         page: _page,
         search: _search,
       );
     } catch (e) {
       debugPrint('Xatolik: $e');
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        ShowToast.show('Xatolik'.tr, e.toString(), 3, 1);
-      });
+      if (mounted) setState(() => _loadError = 'E’lonlarni yuklab bo‘lmadi. Qayta urinib ko‘ring.');
     } finally {
       funcController.isLoading.value = false;
     }
@@ -127,6 +127,16 @@ class MyPostsScreenState extends State<MyPostsScreen> {
                     }
 
                     if (posts.isEmpty) {
+                      if (_loadError != null) {
+                        return SliverToBoxAdapter(
+                          child: AppEmptyState(
+                            icon: LucideIcons.circleAlert,
+                            title: _loadError!,
+                            actionLabel: 'Qayta urinish',
+                            onAction: _loadMyPosts,
+                          ),
+                        );
+                      }
                       return SliverToBoxAdapter(
                         child: AppEmptyState(
                           icon: LucideIcons.fileX,

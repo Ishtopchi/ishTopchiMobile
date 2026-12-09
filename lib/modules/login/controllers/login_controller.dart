@@ -9,12 +9,14 @@ import '../views/phone_screen.dart';
 
 class LoginController extends GetxController {
   final isLoading = false.obs;
+  final errorMessage = RxnString();
 
   final ApiController _apiController = ApiController();
   final FuncController funcController = Get.put(FuncController());
 
   Future<void> signInWithGoogle() async {
     if (isLoading.value) return;
+    errorMessage.value = null;
     isLoading.value = true;
     final isIOS = GetPlatform.isIOS;
     const webClientId =
@@ -31,6 +33,7 @@ class LoginController extends GetxController {
       if (googleUser == null) return;
       final idToken = (await googleUser.authentication).idToken;
       if (idToken == null || idToken.isEmpty) {
+        errorMessage.value = 'Google tasdiqlash tokenini qaytarmadi. Hisobni qayta tanlang.';
         ShowToast.show(
           'Xatolik'.tr,
           'Google tasdiqlash tokenini qaytarmadi.'.tr,
@@ -39,13 +42,15 @@ class LoginController extends GetxController {
         );
         return;
       }
-      await _apiController.sendGoogleIdToken(idToken, isIOS ? 'IOS' : 'WEB');
+      errorMessage.value = await _apiController.sendGoogleIdToken(
+        idToken, isIOS ? 'IOS' : 'WEB');
     } on PlatformException catch (error) {
       final message =
           error.code == GoogleSignIn.kNetworkError
               ? 'Google bilan bog‘lanib bo‘lmadi. Internetni tekshiring.'
               : 'Google orqali kirish bajarilmadi (${error.code}).';
       ShowToast.show('Xatolik'.tr, message.tr, 3, 1);
+      errorMessage.value = message;
     } catch (_) {
       ShowToast.show(
         'Xatolik'.tr,
@@ -53,6 +58,8 @@ class LoginController extends GetxController {
         3,
         1,
       );
+      errorMessage.value =
+          'Google orqali kirish bajarilmadi. Internetni tekshirib, hisobni qayta tanlang.';
     } finally {
       isLoading.value = false;
     }

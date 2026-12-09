@@ -113,7 +113,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 30),
         children: [
-          AppSectionLabel(text: 'Umumiy'.tr),
           AppReveal(
             child: AppTile(
               icon: LucideIcons.globe,
@@ -159,7 +158,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               );
             },
           ),
-          const SizedBox(height: 16),
           Obx(() {
             if (!profileController.hasToken.value) {
               return const SizedBox.shrink();
@@ -167,7 +165,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                AppSectionLabel(text: 'Hisob'.tr),
                 AppTile(
                   icon: LucideIcons.userRound,
                   title: 'Kengaytirilgan profil',
@@ -187,20 +184,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onTap: profileController.onLogoutTap,
                   ),
                 ),
-                const SizedBox(height: 16),
               ],
             );
           }),
-          AppSectionLabel(text: 'Boshqa'.tr),
-          AppReveal(
-            delay: const Duration(milliseconds: 170),
-            child: AppTile(
-              icon: LucideIcons.info,
-              title: 'Versiya ma’lumotlari'.tr,
-              subtitle: 'Ilova versiyasi va yangilanishlar'.tr,
-              onTap: _showVersionInfo,
-            ),
-          ),
+          Obx(() => profileController.hasToken.value
+              ? AppTile(
+                  icon: LucideIcons.smartphone,
+                  title: 'Seanslar',
+                  subtitle: 'Ulangan qurilmalarni ko‘rish',
+                  onTap: profileController.onDevicesTap,
+                )
+              : const SizedBox.shrink()),
         ],
       ),
     );

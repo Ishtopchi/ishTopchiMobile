@@ -24,7 +24,6 @@ class _SupportScreenState extends State<SupportScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
-          AppSectionLabel(text: 'Bog‘lanish'.tr),
           AppReveal(
             child: AppTile(
               icon: LucideIcons.phone,
@@ -51,22 +50,12 @@ class _SupportScreenState extends State<SupportScreen> {
               onTap: () => _launchURL('https://t.me/IshtopchiSupport'),
             ),
           ),
-          const SizedBox(height: 16),
-          AppSectionLabel(text: 'Yordam markazi'.tr),
           AppReveal(
             delay: const Duration(milliseconds: 160),
             child: AppTile(
               icon: LucideIcons.circleHelp,
-              title: 'Ko‘p beriladigan savollar'.tr,
+              title: 'Yordam va savollar',
               onTap: () => _launchURL('https://ishtopchi.uz/faq'),
-            ),
-          ),
-          AppReveal(
-            delay: const Duration(milliseconds: 200),
-            child: AppTile(
-              icon: LucideIcons.bookOpen,
-              title: 'Qo‘llanma'.tr,
-              onTap: () => _launchURL('https://ishtopchi.uz/guide'),
             ),
           ),
         ],

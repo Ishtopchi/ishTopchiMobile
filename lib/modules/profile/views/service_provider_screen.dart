@@ -335,6 +335,36 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     }
   }
 
+  Future<void> _deleteService(Data listing) async {
+    if (listing.id == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Xizmatni o‘chirish'),
+        content: const Text('Xizmat qidiruvdan olib tashlanadi. Oldingi buyurtmalar va yozishmalar saqlanadi.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Bekor qilish'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('O‘chirish'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await api.deleteServiceListing(listing.id!);
+      if (!mounted) return;
+      await _load();
+      if (mounted) setState(() => successMessage = 'Xizmat o‘chirildi.');
+    } catch (exception) {
+      if (mounted) setState(() => error = _errorMessage(exception, 'Xizmatni o‘chirib bo‘lmadi.'));
+    }
+  }
+
   Future<void> _changeOrder(int id, String status) async {
     try {
       await api.updateServiceOrder(id, status);
@@ -734,44 +764,49 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                     )
                     : null,
           ),
-          if (approved && !availabilityUpdating)
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final choice in const [
-                  ('AVAILABLE', 'Bo‘shman'),
-                  ('BUSY', 'Bandman'),
-                ])
-                  ChoiceChip(
-                    label: Text(
-                      choice.$2,
-                      style: TextStyle(
-                        color:
-                            listing.serviceAvailability == choice.$1
-                                ? Theme.of(context).colorScheme.onPrimary
-                                : Theme.of(context).colorScheme.onSurface,
-                      ),
-                    ),
-                    selected: listing.serviceAvailability == choice.$1,
-                    selectedColor: Theme.of(context).colorScheme.primary,
-                    onSelected:
-                        !enabled || availabilityUpdating
-                            ? null
-                            : (_) =>
-                                _setListingAvailability(listing, choice.$1),
-                  ),
-              ],
+          if (approved)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  Expanded(child: _availabilityButton(listing, 'AVAILABLE', 'Bo‘shman', enabled)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _availabilityButton(listing, 'BUSY', 'Bandman', enabled)),
+                ],
+              ),
             ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: enabled ? () => _editService(listing) : null,
-              icon: const Icon(LucideIcons.pencil, size: 17),
-              label: const Text('Tahrirlash'),
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton.icon(
+                onPressed: enabled ? () => _editService(listing) : null,
+                icon: const Icon(LucideIcons.pencil, size: 17),
+                label: const Text('Tahrirlash'),
+              ),
+              TextButton.icon(
+                onPressed: enabled ? () => _deleteService(listing) : null,
+                icon: const Icon(LucideIcons.trash2, size: 17),
+                label: const Text('O‘chirish'),
+              ),
+            ],
           ),
         ],
       ),
+    );
+  }
+
+  Widget _availabilityButton(Data listing, String value, String label, bool enabled) {
+    final selected = listing.serviceAvailability == value;
+    final colors = Theme.of(context).colorScheme;
+    return OutlinedButton(
+      onPressed: enabled && !availabilityUpdating
+          ? () => _setListingAvailability(listing, value)
+          : null,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: selected ? colors.primary : colors.surface,
+        foregroundColor: selected ? colors.onPrimary : colors.onSurface,
+      ),
+      child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
     );
   }
 

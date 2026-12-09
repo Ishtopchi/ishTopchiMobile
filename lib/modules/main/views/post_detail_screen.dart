@@ -78,6 +78,28 @@ class _PostDetailScreenState extends State<PostDetailScreen>
     super.dispose();
   }
 
+  Future<void> _openAreaOnMap() async {
+    final area = [
+      widget.post.district?.name,
+      widget.post.district?.region?.name,
+      widget.post.location?.title,
+      'O‘zbekiston',
+    ].whereType<String>().where((value) => value.trim().isNotEmpty).join(', ');
+    final uri = Uri.https('www.openstreetmap.org', '/search', {
+      'query': area,
+    });
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      ShowToast.show('Xatolik', 'Xaritani ochib bo‘lmadi', 0, 0);
+    }
+  }
+
+  String _postedAt(String raw) {
+    final date = DateTime.tryParse(raw)?.toLocal();
+    if (date == null) return raw;
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${two(date.day)}.${two(date.month)}.${date.year} ${two(date.hour)}:${two(date.minute)}';
+  }
+
   void _showComplaintDialog(
     BuildContext context,
     ApiController apiController,
@@ -783,7 +805,7 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                             _DetailRow(
                               icon: LucideIcons.calendar,
                               text:
-                                  '${'Joylashtirilgan'.tr}: ${widget.post.createdAt!.substring(0, 10)}',
+                                  '${'Joylashtirilgan'.tr}: ${_postedAt(widget.post.createdAt!)}',
                             ),
                           ],
                         ],
@@ -975,7 +997,25 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                     Obx(
                       () =>
                           funcController.globalToken.value.isNotEmpty
-                              ? Container(
+                              ? controller.selectedLocation.value == null
+                                  ? ListTile(
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(
+                                          AppTheme.radiusCard,
+                                        ),
+                                      ),
+                                      tileColor: colors.surfaceContainer,
+                                      leading: Icon(LucideIcons.mapPin,
+                                          color: colors.primary),
+                                      title: Text(widget.post.district?.name ??
+                                          widget.post.district?.region?.name ??
+                                          widget.post.location?.title ??
+                                          'Joylashuv'),
+                                      subtitle: const Text('Xaritada ko‘rish'),
+                                      trailing: const Icon(LucideIcons.chevronRight),
+                                      onTap: _openAreaOnMap,
+                                    )
+                                  : Container(
                                 clipBehavior: Clip.antiAlias,
                                 decoration: BoxDecoration(
                                   borderRadius: BorderRadius.circular(

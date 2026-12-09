@@ -171,7 +171,7 @@ class ApiController extends GetxController {
         .toList(growable: false);
   }
 
-  Future<void> sendGoogleIdToken(String idToken, String platform) async {
+  Future<String?> sendGoogleIdToken(String idToken, String platform) async {
     try {
       final response = await _dio.post(
         '$_baseUrl/oauth/google',
@@ -187,6 +187,7 @@ class ApiController extends GetxController {
         getMe();
         debugPrint('Access token saqlandi.');
         Get.offNamed(AppRoutes.main);
+        return null;
       } else {
         debugPrint('Google orqali kirishda xato: ${response.statusCode}');
         throw Exception('API xatosi: ${response.statusCode}');
@@ -195,9 +196,12 @@ class ApiController extends GetxController {
       final status = error.response?.statusCode;
       final message =
           status == null
-              ? 'Kirish serveriga ulanib bo‘lmadi.'
-              : 'Google orqali kirish so‘rovi bajarilmadi ($status).';
+              ? 'Internetni tekshiring va Google orqali qayta kirib ko‘ring.'
+              : status >= 500
+                  ? 'Kirish serverida vaqtinchalik xatolik bor. Birozdan keyin qayta urinib ko‘ring.'
+                  : 'Google kirishi tasdiqlanmadi. Google hisobingizni tanlab qayta urinib ko‘ring ($status).';
       ShowToast.show('Xatolik'.tr, message.tr, 3, 1);
+      return message;
     }
   }
 
@@ -398,8 +402,10 @@ class ApiController extends GetxController {
       final status = error.response?.statusCode;
       final message =
           status == null
-              ? 'Kirish serveriga ulanib bo‘lmadi.'
-              : 'Telegramga kod yuborib bo‘lmadi ($status).';
+              ? 'Internetni tekshiring va kodni qayta yuborib ko‘ring.'
+              : status >= 500
+                  ? 'Kirish serverida vaqtinchalik xatolik bor. Birozdan keyin kodni qayta so‘rang.'
+                  : 'Telegramga kod yuborilmadi. Raqamni tekshirib qayta urinib ko‘ring ($status).';
       ShowToast.show('Xatolik'.tr, message.tr, 3, 1);
       return false;
     }
@@ -470,6 +476,8 @@ class ApiController extends GetxController {
         return 'Urinishlar ko‘payib ketdi. Birozdan keyin urinib ko‘ring.';
       if (status == null)
         return 'Kirish serveriga ulanib bo‘lmadi. Internetni tekshiring va qayta urinib ko‘ring.';
+      if (status >= 500)
+        return 'Kirish serverida vaqtinchalik xatolik bor. Birozdan keyin qayta urinib ko‘ring. Kod muddati tugasa, yangisini so‘rang.';
       return 'Kirish so‘rovi bajarilmadi ($status).';
     } catch (_) {
       return 'Kirishni yakunlab bo‘lmadi. Qayta urinib ko‘ring.';
@@ -907,7 +915,7 @@ class ApiController extends GetxController {
       }
       String url = '$_baseUrl/posts/mine?page=$page&limit=$limit';
       if (search != null && search.isNotEmpty) {
-        url += '&search=$search';
+        url += '&search=${Uri.encodeQueryComponent(search)}';
       }
       final response = await _dio.get(
         url,
@@ -939,7 +947,8 @@ class ApiController extends GetxController {
         throw Exception('Postlarni olishda xatolik: ${response.statusCode}');
       }
     } catch (e) {
-      debugPrint('fetchPosts xatolik (page $page): $e');
+      debugPrint('fetchMyPosts xatolik (page $page): $e');
+      rethrow;
     } finally {
       funcController.isLoading.value = false;
     }
@@ -1050,6 +1059,14 @@ class ApiController extends GetxController {
     await _dio.patch(
       '$_serviceBaseUrl/posts/$id',
       data: data,
+      options: Options(headers: _serviceAuthHeaders),
+    );
+  }
+
+  Future<void> deleteServiceListing(int id) async {
+    if (!serviceApiEnabled) throw StateError('Xizmatlar hozir mavjud emas.');
+    await _dio.delete(
+      '$_serviceBaseUrl/posts/$id',
       options: Options(headers: _serviceAuthHeaders),
     );
   }
@@ -1951,6 +1968,27 @@ class ApiController extends GetxController {
   }
 
   //murojaat qilish ===============================================================================
+  Future<List<Map<String, dynamic>>> fetchMyApplications() async {
+    final response = await _dio.get(
+      '$_baseUrl/applications/my-applications',
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    final body = response.data;
+    final entries = body is Map ? body['data'] : body;
+    if (entries is! List) return [];
+    return entries
+        .whereType<Map>()
+        .map((entry) => Map<String, dynamic>.from(entry))
+        .toList();
+  }
+
+  Future<void> withdrawApplication(int id) async {
+    await _dio.patch(
+      '$_baseUrl/applications/$id/withdraw',
+      options: Options(headers: _serviceAuthHeaders),
+    );
+  }
+
   Future<int?> createApplication(
     int postId,
     String message,

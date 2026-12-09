@@ -759,6 +759,10 @@ class PostCard extends StatelessWidget {
     final name =
         '${post.user?.firstName ?? ''} ${post.user?.lastName ?? ''}'.trim();
     final date = _relativeDate(post.createdAt);
+    final postedAt = _parseIso(post.createdAt)?.toLocal();
+    final dateAndTime = postedAt == null
+        ? date
+        : '$date ${DateFormat('HH:mm').format(postedAt)}';
     // Avatar ekranda 22 dp — shu oʻlchamda dekodlanadi.
     final avatarSize =
         _avatarRadius * 2 * MediaQuery.devicePixelRatioOf(context);
@@ -811,9 +815,9 @@ class PostCard extends StatelessWidget {
         // oxiridan qisqaradi.
         Text(
           mePost && post is MeData
-              ? '${_groupDigits(post.views ?? 0)} ${'ko‘rish'.tr} · ${(post as MeData).phoneInterestCount ?? 0} telefon'
-              : '$date  ·  ${_groupDigits(post.views ?? 0)} ${'ko‘rish'.tr}',
-          maxLines: 1,
+              ? '$dateAndTime · ${_groupDigits(post.views ?? 0)} ${'ko‘rish'.tr} · ${(post as MeData).phoneInterestCount ?? 0} telefon'
+              : '$dateAndTime · ${_groupDigits(post.views ?? 0)} ${'ko‘rish'.tr}',
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: _statStyle(theme),
         ),

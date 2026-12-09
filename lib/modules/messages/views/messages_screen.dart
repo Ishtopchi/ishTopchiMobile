@@ -51,7 +51,14 @@ class MessagesScreen extends GetView<MessagesController> {
         (a, b) =>
             (b.room.updatedAt as String).compareTo(a.room.updatedAt as String),
       );
-      if (conversations.isEmpty) {
+      final seenPeople = <int>{};
+      final visibleConversations = conversations.where((conversation) {
+        final otherId = conversation.room.user1.id == currentUserId
+            ? conversation.room.user2.id as int
+            : conversation.room.user1.id as int;
+        return seenPeople.add(otherId);
+      }).toList();
+      if (visibleConversations.isEmpty) {
         return _buildEmptyState();
       }
       return ListView(
@@ -63,7 +70,7 @@ class MessagesScreen extends GetView<MessagesController> {
           24 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
-          for (final conversation in conversations)
+          for (final conversation in visibleConversations)
             _ConversationTile(
               room: conversation.room,
               subject: conversation.subject,

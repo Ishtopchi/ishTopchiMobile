@@ -651,7 +651,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
             child: Material(
               color: Colors.transparent,
               child: InkWell(
-                onTap: () => _showResumeDialog(context),
+                onTap: () => _showResumeDialog(context, resume: resume),
                 splashColor: titleColor.withValues(alpha: 0.06),
                 highlightColor: titleColor.withValues(alpha: 0.04),
                 child: Column(
@@ -1185,7 +1185,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
     return Scaffold(
       backgroundColor: AppColors.backgroundColor,
       appBar: _buildAppBar(context),
-      body: _buildBody(context),
+      body: SafeArea(top: false, child: _buildBody(context)),
     );
   }
 
@@ -1427,8 +1427,8 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
     );
   }
 
-  void _showResumeDialog(BuildContext context) {
-    final resume = _room.application?.resume;
+  void _showResumeDialog(BuildContext context, {dynamic resume}) {
+    resume ??= _room.application?.resume;
 
     showDialog(
       context: context,

@@ -1,4 +1,5 @@
 import 'package:dropdown_button2/dropdown_button2.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -143,7 +144,7 @@ class _ReviewLine extends StatelessWidget {
 }
 
 class _AdPostingScreenState extends State<AdPostingScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   final AdPostingController controller = Get.find<AdPostingController>();
   final FuncController funcController = Get.find<FuncController>();
   final ThemeController themeController = Get.find<ThemeController>();
@@ -176,6 +177,48 @@ class _AdPostingScreenState extends State<AdPostingScreen>
   int _mapTileAttempt = 0;
   String? _reviewError;
   late String _selectedAdKind;
+  Timer? _draftTimer;
+  String? _lastDraftSnapshot;
+
+  String get _draftSnapshot => [
+    _selectedAdKind,
+    controller.titleController.text,
+    controller.contentController.text,
+    controller.phoneNumberController.text,
+    controller.emailController.text,
+    controller.salaryFromController.text,
+    controller.salaryToController.text,
+    controller.selectedRegionId.value,
+    controller.selectedDistrictId.value,
+    controller.selectedCategory.value,
+    controller.selectedImage.value?.path,
+  ].join('|');
+
+  Future<void> _autoSaveDraft() async {
+    if (_savingDraft || controller.isSubmitting.value) return;
+    if (controller.titleController.text.trim().isEmpty &&
+        controller.contentController.text.trim().isEmpty &&
+        controller.selectedImage.value == null) return;
+    final snapshot = _draftSnapshot;
+    if (snapshot == _lastDraftSnapshot) return;
+    _savingDraft = true;
+    try {
+      await controller.saveDraft(_selectedAdKind);
+      _lastDraftSnapshot = snapshot;
+    } catch (_) {
+      // The form stays editable; the next lifecycle save retries.
+    } finally {
+      _savingDraft = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      unawaited(_autoSaveDraft());
+    }
+  }
 
   final phoneFormatter = MaskTextInputFormatter(
     mask: '+998 ## ### ## ##',
@@ -223,6 +266,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _selectedAdKind = widget.initialPostType;
     controller.selectedPostType.value = _selectedAdKind;
     _animatedMapController = AnimatedMapController(
@@ -230,6 +274,10 @@ class _AdPostingScreenState extends State<AdPostingScreen>
       vsync: this,
     );
     controller.phoneNumberController.text = '+998 ';
+    _draftTimer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => unawaited(_autoSaveDraft()),
+    );
 
     // Listen for submission success
     _submissionWorker = ever(controller.submissionSuccess, (bool success) {
@@ -259,6 +307,9 @@ class _AdPostingScreenState extends State<AdPostingScreen>
 
   @override
   void dispose() {
+    _draftTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_autoSaveDraft());
     _submissionWorker.dispose();
     controller.isMapReady.value = false;
     _animatedMapController.dispose();

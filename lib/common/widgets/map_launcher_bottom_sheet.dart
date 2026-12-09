@@ -60,17 +60,12 @@ class MapLauncherBottomSheet {
     try {
       availableMaps = await MapLauncher.installedMaps;
     } catch (e) {
-      //Get.back();
-      // `await` dan keyin ekran yopilgan boʻlishi mumkin.
-      if (context.mounted) Navigator.of(context).pop();
-      _showError();
+      await _openBrowserMap(coordinates);
       return;
     }
 
     if (availableMaps.isEmpty) {
-      if (context.mounted) Navigator.of(context).pop();
-      //Get.back();
-      _showError();
+      await _openBrowserMap(coordinates);
       return;
     }
 
@@ -194,6 +189,17 @@ class MapLauncherBottomSheet {
   static Future<void> _openWebRoute(String url) async {
     Get.back();
     final uri = Uri.parse(url);
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      _showError();
+    }
+  }
+
+  static Future<void> _openBrowserMap(LatLng coordinates) async {
+    final uri = Uri.https('www.openstreetmap.org', '/', {
+      'mlat': coordinates.latitude.toString(),
+      'mlon': coordinates.longitude.toString(),
+      'zoom': '15',
+    });
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       _showError();
     }

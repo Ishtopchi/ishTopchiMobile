@@ -8,6 +8,7 @@ import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
 import '../../../core/utils/breakpoints.dart';
 import '../controllers/profile_controller.dart';
+import 'my_applications_screen.dart';
 
 /// Profil bosh sahifasi: foydalanuvchi holati, tezkor raqamlar va bo‘limlar.
 class ProfileScreen extends StatefulWidget {
@@ -128,6 +129,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     'Joylashtirgan e’lonlarim'.tr,
                     controller.onMyPostsTap,
                     badge: funcController.meStats.value.data?.postcount,
+                  ),
+                  _MenuItem(
+                    LucideIcons.send,
+                    'Murojaatlarim',
+                    'Yuborilgan rezyumelar va natijalar',
+                    () => Get.to(() => const MyApplicationsScreen()),
                   ),
                   _MenuItem(
                     LucideIcons.heart,
