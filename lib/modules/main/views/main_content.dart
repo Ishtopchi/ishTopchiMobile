@@ -760,6 +760,102 @@ class _MainContentState extends State<MainContent> {
     refreshController.refreshCompleted();
   }
 
+  Future<void> _saveCurrentSearch() async {
+    if (funcController.getToken()?.isNotEmpty != true) {
+      Get.snackbar('Kirish kerak', 'Qidiruvni saqlash uchun akkauntga kiring');
+      return;
+    }
+    try {
+      await apiController.saveSearch(
+        query: _searchController.text,
+        postType: _searchPostType,
+        regionId: funcController.selectedRegion.value,
+        districtId: funcController.selectedDistrict.value,
+      );
+      Get.snackbar('Saqlandi', 'Mos yangi e’lonlar haqida xabar olasiz');
+    } catch (_) {
+      Get.snackbar('Saqlanmadi', 'Bu qidiruv oldin saqlangan yoki tarmoqda xato bor');
+    }
+  }
+
+  Future<void> _showSavedSearches() async {
+    if (funcController.getToken()?.isNotEmpty != true) {
+      Get.snackbar('Kirish kerak', 'Saqlangan qidiruvlar uchun akkauntga kiring');
+      return;
+    }
+    List<Map<String, dynamic>> searches;
+    try {
+      searches = await apiController.fetchSavedSearches();
+    } catch (_) {
+      Get.snackbar('Xatolik', 'Saqlangan qidiruvlarni yuklab bo‘lmadi');
+      return;
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, sheetSetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Saqlangan qidiruvlar', style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 12),
+                if (searches.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Text('Hozircha saqlangan qidiruv yo‘q'),
+                  ),
+                ...searches.map((search) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.notifications_active_outlined),
+                  title: Text((search['query']?.toString().isNotEmpty == true)
+                      ? search['query'].toString() : 'Barcha e’lonlar'),
+                  subtitle: Text(search['post_type'] == 'SERVICE'
+                      ? 'Xizmatlar' : 'Ish e’lonlari'),
+                  trailing: IconButton(
+                    tooltip: 'O‘chirish',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () async {
+                      try {
+                        await apiController.deleteSavedSearch(search['id'] as int);
+                        sheetSetState(() => searches.remove(search));
+                      } catch (_) {
+                        Get.snackbar('Xatolik', 'Qidiruvni o‘chirib bo‘lmadi');
+                      }
+                    },
+                  ),
+                  onTap: () async {
+                    Navigator.of(sheetContext).pop();
+                    final regionId = search['region_id'] as int?;
+                    final districtId = search['district_id'] as int?;
+                    funcController.selectedRegion.value = regionId ?? -1;
+                    funcController.selectedDistrict.value = districtId;
+                    if (regionId != null) {
+                      final districts = await apiController.fetchDistricts(regionId);
+                      funcController.districts.assignAll(districts);
+                    }
+                    final service = search['post_type'] == 'SERVICE';
+                    funcController.mainFeedFilter.value = service ? 'SERVICE' : 'ALL';
+                    funcController.serviceSearchMode.value = service;
+                    setState(() => _serviceSearchSelected = service);
+                    final query = search['query']?.toString() ?? '';
+                    _searchController.text = query;
+                    funcController.searchQuery.value = query;
+                    await _loadSearchResults(query);
+                  },
+                )),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Faol filtrlar soni — filtr tugmasidagi belgi uchun.
   int get _activeFilterCount =>
       [
@@ -838,6 +934,16 @@ class _MainContentState extends State<MainContent> {
             ),
           ),
           const SizedBox(width: 10),
+          IconButton(
+            tooltip: 'Qidiruvni saqlash',
+            icon: const Icon(Icons.bookmark_add_outlined),
+            onPressed: _saveCurrentSearch,
+          ),
+          IconButton(
+            tooltip: 'Saqlangan qidiruvlar',
+            icon: const Icon(Icons.bookmarks_outlined),
+            onPressed: _showSavedSearches,
+          ),
           Obx(
             () => _FilterButton(
               activeCount: _activeFilterCount,

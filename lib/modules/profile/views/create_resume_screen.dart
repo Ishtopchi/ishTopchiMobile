@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -19,10 +20,12 @@ class CreateResumeScreen extends StatefulWidget {
   State<CreateResumeScreen> createState() => _CreateResumeScreenState();
 }
 
-class _CreateResumeScreenState extends State<CreateResumeScreen> {
+class _CreateResumeScreenState extends State<CreateResumeScreen>
+    with WidgetsBindingObserver {
   late final CreateResumeController controller;
   late final TextEditingController titleController;
   late final TextEditingController contentController;
+  Timer? _draftTimer;
 
   @override
   void initState() {
@@ -31,10 +34,55 @@ class _CreateResumeScreenState extends State<CreateResumeScreen> {
     controller.loadResumeData(widget.resume);
     titleController = TextEditingController();
     contentController = TextEditingController();
+    WidgetsBinding.instance.addObserver(this);
+    _draftTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      controller.saveDraft();
+    });
+    if (widget.resume == null && controller.hasDraft) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        final restore = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Saqlangan rezyume qoralamasi'),
+            content: const Text('Oldin yozgan rezyumeni davom ettirasizmi?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Yangi boshlash'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Davom ettirish'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted) return;
+        if (restore == true) {
+          controller.restoreDraft();
+          setState(() {});
+        } else if (restore == false) {
+          await controller.clearDraft();
+        }
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      controller.saveDraft();
+    }
   }
 
   @override
   void dispose() {
+    _draftTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    controller.saveDraft();
     titleController.dispose();
     contentController.dispose();
     super.dispose();

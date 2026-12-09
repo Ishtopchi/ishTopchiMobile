@@ -871,6 +871,13 @@ class ApiController extends GetxController {
     }
   }
 
+  Future<Data?> fetchPostDetail(int postId) async {
+    final response = await _dio.get('$_baseUrl/posts/$postId');
+    final data = response.data is Map ? response.data['data'] : null;
+    if (data is! Map) return null;
+    return Data.fromJson(Map<String, dynamic>.from(data));
+  }
+
   Future<void> fetchUserStats() async {
     try {
       funcController.isLoading.value = true;
@@ -1015,6 +1022,43 @@ class ApiController extends GetxController {
     } catch (e) {
       debugPrint('Telefon ochilishi sanalmadi: $e');
     }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchSavedSearches() async {
+    final response = await _dio.get(
+      '$_baseUrl/posts/saved-searches',
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    final data = response.data is Map ? response.data['data'] : null;
+    if (data is! List) return [];
+    return data.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  Future<void> saveSearch({
+    required String query,
+    String? postType,
+    int? regionId,
+    int? districtId,
+    bool notify = true,
+  }) async {
+    await _dio.post(
+      '$_baseUrl/posts/saved-searches',
+      data: {
+        'query': query.trim(),
+        if (postType != null) 'post_type': postType,
+        if (regionId != null && regionId > 0) 'region_id': regionId,
+        if (districtId != null && districtId > 0) 'district_id': districtId,
+        'notify': notify,
+      },
+      options: Options(headers: _serviceAuthHeaders),
+    );
+  }
+
+  Future<void> deleteSavedSearch(int id) async {
+    await _dio.delete(
+      '$_baseUrl/posts/saved-searches/$id',
+      options: Options(headers: _serviceAuthHeaders),
+    );
   }
 
   Future<bool> createPost(

@@ -29,6 +29,12 @@ class NotificationController extends GetxController {
             description: notificationModel.body,
             time: _formatDateTime(notificationModel.createdAt),
             isRead: notificationModel.isRead,
+            postId: int.tryParse(
+              (notificationModel.data is Map
+                      ? notificationModel.data['post_id']
+                      : null)
+                  ?.toString() ?? '',
+            ),
           );
           debugPrint(
             'Notification created: title=${notification.title}, isRead=${notification.isRead}',

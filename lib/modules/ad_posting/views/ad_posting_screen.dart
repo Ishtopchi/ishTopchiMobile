@@ -1106,6 +1106,16 @@ class _AdPostingScreenState extends State<AdPostingScreen>
       controller.salaryFromController.text,
       controller.salaryToController.text,
     ].where((value) => value.isNotEmpty).join(' – ');
+    final qualityTips = <String>[
+      if (controller.titleController.text.trim().length < 15)
+        'Sarlavhani aniqroq yozing (kamida 15 belgi).',
+      if (controller.contentController.text.trim().length < 100)
+        'Vazifalar, talablar va sharoitlarni batafsil yozing.',
+      if (controller.selectedImage.value == null)
+        'E’longa mos surat qo‘shing.',
+      if (salary.isEmpty && !_isServiceAd)
+        'To‘lov yoki maoshni ko‘rsating.',
+    ];
     return SafeArea(
       child: Column(
         children: [
@@ -1204,6 +1214,26 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                         style: theme.textTheme.bodyMedium,
                       ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('E’lon sifati', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 6),
+                        Text(qualityTips.isEmpty
+                            ? 'E’lon ma’lumotlari yetarlicha to‘ldirilgan.'
+                            : 'Ko‘proq murojaat olish uchun:'),
+                        ...qualityTips.map((tip) => Padding(
+                          padding: const EdgeInsets.only(top: 5),
+                          child: Text('• $tip'),
+                        )),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),

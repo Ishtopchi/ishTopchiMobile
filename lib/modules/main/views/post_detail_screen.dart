@@ -681,6 +681,13 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                       ),
                   children: [
                     // 1. Surat
+                    if (widget.post.postType == 'SERVICE' &&
+                        widget.post.pictureUrl?.isNotEmpty == true)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 8),
+                        child: Text('Ustaning ish namunasi',
+                            style: TextStyle(fontWeight: FontWeight.w700)),
+                      ),
                     if (widget.post.pictureUrl != null &&
                         widget.post.pictureUrl!.isNotEmpty)
                       ClipRRect(

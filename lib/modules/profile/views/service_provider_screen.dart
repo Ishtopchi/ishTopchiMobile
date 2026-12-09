@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:get/get.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
@@ -22,6 +24,9 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
   final years = TextEditingController();
   final address = TextEditingController();
   final serviceName = TextEditingController();
+  XFile? workSample;
+  Uint8List? workSamplePreview;
+  String? existingWorkSampleUrl;
   List<Map<String, dynamic>> regions = [];
   List<Map<String, dynamic>> districts = [];
   String serviceScope = 'DISTRICT';
@@ -134,6 +139,25 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     if (mounted && serviceRegionId == id) setState(() => districts = loaded);
   }
 
+  Future<void> _pickWorkSample() async {
+    final image = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 75,
+      maxWidth: 1600,
+    );
+    if (image == null) return;
+    final bytes = await image.readAsBytes();
+    if (bytes.length > 5 * 1024 * 1024) {
+      if (mounted) setState(() => error = 'Ish namunasi 5 MB dan kichik bo‘lsin.');
+      return;
+    }
+    if (mounted) setState(() {
+      workSample = image;
+      workSamplePreview = bytes;
+      existingWorkSampleUrl = null;
+    });
+  }
+
   Future<void> _reauthenticate() async {
     await func.deleteToken();
     if (mounted) Get.offAllNamed('/login');
@@ -232,10 +256,18 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     try {
       if (!profileSaved && !await _save()) return;
       final content = '$description\n\nManzil: ${address.text.trim()}';
+      String? workSampleUrl = existingWorkSampleUrl;
+      if (workSample != null) {
+        workSampleUrl = await api.uploadImage(workSample!, token);
+        if (workSampleUrl == null) {
+          throw StateError('Ish namunasini yuklab bo‘lmadi. Qayta urinib ko‘ring.');
+        }
+      }
       if (editingServiceId != null) {
         await api.updateServiceListing(editingServiceId!, {
           'title': name,
           'content': content,
+          if (workSampleUrl != null) 'picture_url': workSampleUrl,
           'service_custom_category': specialty.text.trim(),
           'service_experience_years': experience,
           'service_scope': serviceScope,
@@ -248,6 +280,7 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
             'post_type': 'SERVICE',
             'title': name,
             'content': content,
+            if (workSampleUrl != null) 'picture_url': workSampleUrl,
             'service_custom_category': specialty.text.trim(),
             'service_experience_years': experience,
             'service_price_type': 'NEGOTIABLE',
@@ -262,6 +295,9 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
         if (!mounted || !created) return;
       }
       serviceName.clear();
+      workSample = null;
+      workSamplePreview = null;
+      existingWorkSampleUrl = null;
       final wasEditing = editingServiceId != null;
       setState(() {
         showServiceForm = false;
@@ -285,6 +321,9 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     setState(() {
       editingServiceId = listing.id;
       serviceName.text = listing.title ?? '';
+      workSample = null;
+      workSamplePreview = null;
+      existingWorkSampleUrl = listing.pictureUrl;
       specialty.text =
           listing.serviceCustomCategory ??
           profile?['specialty']?.toString() ??
@@ -682,6 +721,30 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                           labelText: 'Xizmat ko‘rsatish manzili',
                         ),
                       ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: enabled && !addingService ? _pickWorkSample : null,
+                        icon: const Icon(Icons.add_photo_alternate_outlined),
+                        label: const Text('Ish namunasini qo‘shish'),
+                      ),
+                      if (workSamplePreview != null)
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.memory(workSamplePreview!, height: 150, width: double.infinity, fit: BoxFit.cover),
+                        )
+                      else if (existingWorkSampleUrl != null)
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.network(
+                            existingWorkSampleUrl!.startsWith('http')
+                                ? existingWorkSampleUrl!
+                                : 'https://ishtopchi.uz$existingWorkSampleUrl',
+                            height: 150,
+                            width: double.infinity,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                          ),
+                        ),
                       const SizedBox(height: 12),
                       FilledButton.icon(
                         onPressed:

@@ -4,6 +4,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../common/widgets/app_ui.dart';
 import '../../../config/theme/app_theme.dart';
 import '../controllers/notification_controller.dart';
+import '../../../controllers/api_controller.dart';
+import 'post_detail_screen.dart';
 
 /// Bildirishnomalar roʻyxati.
 class NotificationsScreen extends GetView<NotificationController> {
@@ -59,7 +61,23 @@ class NotificationsScreen extends GetView<NotificationController> {
                     }
                     // `await` dan keyin ekran yopilgan boʻlishi mumkin.
                     if (!context.mounted) return;
-                    _showNotificationBottomSheet(notification, context);
+                    if (notification.postId != null) {
+                      try {
+                        final post = await Get.find<ApiController>()
+                            .fetchPostDetail(notification.postId!);
+                        if (post != null) {
+                          Get.to(() => PostDetailScreen(post: post));
+                          return;
+                        }
+                      } catch (_) {
+                        if (context.mounted) {
+                          Get.snackbar('E’lon ochilmadi', 'Qayta urinib ko‘ring');
+                        }
+                      }
+                    }
+                    if (context.mounted) {
+                      _showNotificationBottomSheet(notification, context);
+                    }
                   },
                 ),
               );
@@ -305,6 +323,7 @@ class Notification {
   final String description;
   final String time;
   bool isRead;
+  final int? postId;
 
   Notification({
     required this.id,
@@ -312,5 +331,6 @@ class Notification {
     required this.description,
     required this.time,
     this.isRead = false,
+    this.postId,
   });
 }
