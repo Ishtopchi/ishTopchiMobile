@@ -778,14 +778,9 @@ class ApiController extends GetxController {
               : selectedDistrictId;
       final queryParameters = <String, dynamic>{'page': page, 'limit': limit};
       if (postType != null) queryParameters['post_type'] = postType;
-      final mapSearch =
-          funcController.nearbySearchEnabled.value &&
-          funcController.serviceLatitude.value != null &&
-          funcController.serviceLongitude.value != null;
-      if (!mapSearch &&
-          districtId == null &&
-          chosenRegion != null &&
-          chosenRegion > 0) {
+      if (districtId != null) {
+        queryParameters['district_id'] = districtId;
+      } else if (chosenRegion != null && chosenRegion > 0) {
         queryParameters['region_id'] = chosenRegion;
       }
       if (postType == 'SERVICE') {
@@ -795,28 +790,6 @@ class ApiController extends GetxController {
               funcController.serviceExperienceMin.value;
         }
         queryParameters['service_sort'] = funcController.serviceSort.value;
-        if (funcController.serviceLatitude.value != null &&
-            funcController.serviceLongitude.value != null) {
-          queryParameters['latitude'] = funcController.serviceLatitude.value;
-          queryParameters['longitude'] = funcController.serviceLongitude.value;
-          queryParameters['radius_km'] = funcController.serviceRadiusKm.value;
-        }
-      } else if (mapSearch &&
-          funcController.serviceLatitude.value != null &&
-          funcController.serviceLongitude.value != null) {
-        queryParameters['latitude'] = funcController.serviceLatitude.value;
-        queryParameters['longitude'] = funcController.serviceLongitude.value;
-        queryParameters['radius_km'] = funcController.serviceRadiusKm.value;
-      }
-      final nearbyServiceSearch =
-          postType == 'SERVICE' &&
-          funcController.serviceSort.value == 'nearest';
-      if (!mapSearch &&
-          districtId != null &&
-          !(nearbyServiceSearch ||
-              (funcController.nearbySearchEnabled.value &&
-                  postType != 'SERVICE'))) {
-        queryParameters['district_id'] = districtId;
       }
       final categoryId = funcController.selectedCategory.value;
       if (categoryId != null) queryParameters['category_id'] = categoryId;
@@ -1735,54 +1708,33 @@ class ApiController extends GetxController {
     }
   }
 
-  // Resume o'chirish
-  Future<bool> deleteResume(int resumeId) async {
+  /// Returns a message for the dialog if the resume could not be deleted.
+  Future<String?> deleteResume(int resumeId) async {
+    final token = funcController.getToken()?.trim() ?? '';
+    if (token.isEmpty) return 'Rezyumeni o‘chirish uchun qayta kiring.'.tr;
+
     try {
-      funcController.isLoading.value = true;
-      final token = funcController.getToken()?.trim() ?? '';
-      if (token.isEmpty) {
-        ShowToast.show(
-          'Kirish talab qilinadi',
-          'Rezyumeni o‘chirish uchun qayta kiring.',
-          3,
-          1,
-        );
-        return false;
-      }
-      final response = await _dio.delete(
+      await _dio.delete(
         '$_baseUrl/resumes/$resumeId',
         options: Options(
           headers: {'accept': '*/*', 'Authorization': 'Bearer $token'},
         ),
       );
-      if (response.statusCode == 200 || response.statusCode == 204) {
-        ShowToast.show(
-          'Muvaffaqiyatli',
-          'Resume muvaffaqiyatli o‘chirildi',
-          3,
-          1,
-        );
-        funcController.resumes.removeWhere((resume) => resume.id == resumeId);
-        funcController
-            .totalResumes
-            .value = (funcController.totalResumes.value - 1).clamp(0, 1 << 31);
-        await fetchMeResumes(page: 1); // Ro'yxatni yangilash
-        return true;
-      } else {
-        ShowToast.show(
-          'Xatolik',
-          'Resume o‘chirishda xato: ${response.statusCode}',
-          3,
-          1,
-        );
-        return false;
+      funcController.resumes.removeWhere((resume) => resume.id == resumeId);
+      if (funcController.totalResumes.value > 0) {
+        funcController.totalResumes.value--;
       }
-    } catch (e) {
-      ShowToast.show('Xatolik', 'Rezyumeni o‘chirib bo‘lmadi.', 3, 1);
-      debugPrint('deleteResume xatolik: $e');
-      return false;
-    } finally {
-      funcController.isLoading.value = false;
+      return null;
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      debugPrint('deleteResume failed: ${status ?? error.type}');
+      return switch (status) {
+        401 => 'Rezyumeni o‘chirish uchun qayta kiring.'.tr,
+        403 => 'Bu rezyumeni o‘chirishga ruxsat yo‘q.'.tr,
+        404 => 'Rezyume topilmadi. Ro‘yxatni yangilang.'.tr,
+        null => 'Server bilan bog‘lanib bo‘lmadi. Qayta urinib ko‘ring.'.tr,
+        _ => "${'Rezyumeni o‘chirib bo‘lmadi'.tr} ($status)",
+      };
     }
   }
 

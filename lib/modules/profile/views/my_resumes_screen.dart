@@ -93,7 +93,10 @@ class MyResumesScreenState extends State<MyResumesScreen> {
                     resume: resume,
                     onOpen:
                         () => Get.to(() => CreateResumeScreen(resume: resume)),
-                    onDelete: () => _confirmDelete(resume.id),
+                    onDelete: switch (resume.id) {
+                      final int id => () => _confirmDelete(id),
+                      null => null,
+                    },
                   ),
                 );
               },
@@ -118,51 +121,104 @@ class MyResumesScreenState extends State<MyResumesScreen> {
     );
   }
 
-  void _confirmDelete(int? resumeId) {
+  Future<void> _confirmDelete(int resumeId) async {
     final theme = Theme.of(context);
+    var deleting = false;
+    String? error;
 
-    Get.dialog(
-      AlertDialog(
-        title: Row(
-          children: [
-            Icon(LucideIcons.triangleAlert, color: AppColors.red, size: 21),
-            const SizedBox(width: 10),
-            Text('O‘chirish'.tr, style: theme.textTheme.titleLarge),
-          ],
-        ),
-        content: Text(
-          'Rostdan ham ushbu rezyumeni o\'chirmoqchimisiz?'.tr,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder:
+          (dialogContext) => StatefulBuilder(
+            builder:
+                (context, setDialogState) => PopScope(
+                  canPop: !deleting,
+                  child: AlertDialog(
+                    title: Row(
+                      children: [
+                        Icon(
+                          LucideIcons.triangleAlert,
+                          color: AppColors.red,
+                          size: 21,
+                        ),
+                        const SizedBox(width: 10),
+                        Text('O‘chirish'.tr, style: theme.textTheme.titleLarge),
+                      ],
+                    ),
+                    content: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Rostdan ham ushbu rezyumeni o\'chirmoqchimisiz?'.tr,
+                        ),
+                        if (error != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Text(
+                              error!,
+                              style: TextStyle(color: theme.colorScheme.error),
+                            ),
+                          ),
+                      ],
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed:
+                            deleting
+                                ? null
+                                : () => Navigator.of(dialogContext).pop(),
+                        child: Text('Bekor qilish'.tr),
+                      ),
+                      FilledButton(
+                        onPressed:
+                            deleting
+                                ? null
+                                : () async {
+                                  setDialogState(() {
+                                    deleting = true;
+                                    error = null;
+                                  });
+                                  final failure = await apiController
+                                      .deleteResume(resumeId);
+                                  if (!dialogContext.mounted) return;
+                                  if (failure == null) {
+                                    Navigator.of(dialogContext).pop(true);
+                                  } else {
+                                    setDialogState(() {
+                                      deleting = false;
+                                      error = failure;
+                                    });
+                                  }
+                                },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.red,
+                          foregroundColor: AppColors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              AppTheme.radiusControl,
+                            ),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 14,
+                          ),
+                        ),
+                        child: Text(
+                          (deleting ? 'O‘chirilmoqda…' : 'O‘chirish').tr,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text('Bekor qilish'.tr),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (resumeId != null) {
-                final deleted = await apiController.deleteResume(resumeId);
-                // `State.context` — shuning uchun State'ning `mounted` i.
-                if (!mounted) return;
-                if (deleted) Navigator.of(context).pop();
-              }
-            },
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.red,
-              foregroundColor: AppColors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppTheme.radiusControl),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-            ),
-            child: Text('O‘chirish'.tr),
-          ),
-        ],
-      ),
     );
+    if (deleted == true && mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Rezyume o‘chirildi.'.tr)));
+    }
   }
 }
 
@@ -176,7 +232,7 @@ class _ResumeCard extends StatelessWidget {
 
   final ResumesData resume;
   final VoidCallback onOpen;
-  final VoidCallback onDelete;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {

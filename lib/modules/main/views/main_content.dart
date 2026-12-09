@@ -2,10 +2,7 @@ import 'dart:async';
 
 import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:get/get.dart';
-import 'package:geolocator/geolocator.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:ishtopchi/modules/main/views/skeleton_post_card.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pull_to_refresh_flutter3/pull_to_refresh_flutter3.dart';
@@ -55,7 +52,6 @@ class _MainContentState extends State<MainContent> {
   /// soʻrov ketardi va yozish paytida ekran qotib qolardi.
   Timer? _searchDebounce;
   bool _serviceSearchSelected = false;
-  final RxBool _mapSearchExpanded = false.obs;
   late final Worker _serviceListingsSync = ever<int>(
     funcController.serviceListingsRevision,
     (_) {
@@ -110,7 +106,6 @@ class _MainContentState extends State<MainContent> {
   @override
   void initState() {
     super.initState();
-    funcController.nearbySearchEnabled.value = false;
     _serviceListingsSync;
     _serviceSearchSelected =
         widget.focusSearch && funcController.serviceSearchMode.value;
@@ -179,39 +174,6 @@ class _MainContentState extends State<MainContent> {
       search: funcController.searchQuery.value,
       postType: _searchPostType,
     );
-  }
-
-  Future<void> _selectServiceSort(String value) async {
-    if (value == 'nearest') {
-      try {
-        if (!await Geolocator.isLocationServiceEnabled()) {
-          Get.snackbar(
-            'Joylashuv o‘chiq'.tr,
-            'Yaqin xizmatlarni saralash uchun joylashuvni yoqing'.tr,
-          );
-          return;
-        }
-        var permission = await Geolocator.checkPermission();
-        if (permission == LocationPermission.denied)
-          permission = await Geolocator.requestPermission();
-        if (permission == LocationPermission.denied ||
-            permission == LocationPermission.deniedForever) {
-          Get.snackbar(
-            'Ruxsat kerak'.tr,
-            'Yaqin xizmatlar uchun joylashuvga ruxsat bering'.tr,
-          );
-          return;
-        }
-        final position = await Geolocator.getCurrentPosition();
-        funcController.serviceLatitude.value = position.latitude;
-        funcController.serviceLongitude.value = position.longitude;
-        funcController.serviceSort.value = value;
-      } catch (error) {
-        Get.snackbar('Joylashuv olinmadi'.tr, error.toString());
-      }
-    } else {
-      funcController.serviceSort.value = value;
-    }
   }
 
   @override
@@ -1151,114 +1113,6 @@ class _MainContentState extends State<MainContent> {
                                   child: _buildDistrictDropdown(),
                                 ),
                       ),
-                      const SizedBox(height: 16),
-                      OutlinedButton.icon(
-                        onPressed: () => _mapSearchExpanded.toggle(),
-                        icon: const Icon(LucideIcons.map),
-                        label: Text(
-                          _mapSearchExpanded.value
-                              ? 'Xaritani yopish'
-                              : 'Xarita bo‘yicha qidirish (ixtiyoriy)',
-                        ),
-                      ),
-                      if (_mapSearchExpanded.value) ...[
-                        const SizedBox(height: 8),
-                        const Text('Xaritadagi kerakli joyni bosing.'),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          height: 220,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: FlutterMap(
-                              options: MapOptions(
-                                initialCenter: LatLng(
-                                  funcController.serviceLatitude.value ??
-                                      41.2995,
-                                  funcController.serviceLongitude.value ??
-                                      69.2401,
-                                ),
-                                initialZoom: 11,
-                                onTap: (_, point) {
-                                  funcController.serviceLatitude.value =
-                                      point.latitude;
-                                  funcController.serviceLongitude.value =
-                                      point.longitude;
-                                  funcController.nearbySearchEnabled.value =
-                                      true;
-                                },
-                              ),
-                              children: [
-                                TileLayer(
-                                  urlTemplate: const String.fromEnvironment(
-                                    'ISHTOPCHI_MAP_TILE_URL',
-                                    defaultValue:
-                                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                                  ),
-                                  userAgentPackageName: 'torex.top.ishtopchi',
-                                  tileProvider: NetworkTileProvider(
-                                    headers: const {
-                                      'User-Agent':
-                                          'IshTopchi (+https://ishtopchi.uz)',
-                                    },
-                                  ),
-                                ),
-                                if (funcController.nearbySearchEnabled.value &&
-                                    funcController.serviceLatitude.value !=
-                                        null &&
-                                    funcController.serviceLongitude.value !=
-                                        null)
-                                  MarkerLayer(
-                                    markers: [
-                                      Marker(
-                                        point: LatLng(
-                                          funcController.serviceLatitude.value!,
-                                          funcController
-                                              .serviceLongitude
-                                              .value!,
-                                        ),
-                                        width: 40,
-                                        height: 40,
-                                        child: const Icon(
-                                          LucideIcons.mapPin,
-                                          size: 36,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                const SimpleAttributionWidget(
-                                  source: Text('OpenStreetMap contributors'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (funcController.nearbySearchEnabled.value) ...[
-                          TextButton(
-                            onPressed: () {
-                              funcController.nearbySearchEnabled.value = false;
-                              funcController.serviceLatitude.value = null;
-                              funcController.serviceLongitude.value = null;
-                            },
-                            child: const Text('Xarita tanlovini o‘chirish'),
-                          ),
-                          Wrap(
-                            spacing: 8,
-                            children: [
-                              for (final radius in [5, 10, 25, 50])
-                                _ChoicePill(
-                                  label: '$radius km',
-                                  selected:
-                                      funcController.serviceRadiusKm.value ==
-                                      radius,
-                                  onTap:
-                                      () =>
-                                          funcController.serviceRadiusKm.value =
-                                              radius,
-                                ),
-                            ],
-                          ),
-                        ],
-                      ],
                       const SizedBox(height: 26),
                       AppSectionLabel(
                         text: (_serviceSearchSelected ? 'Narx' : 'Maosh').tr,
@@ -1292,7 +1146,6 @@ class _MainContentState extends State<MainContent> {
                           children: [
                             for (final (value, label) in <(String, String)>[
                               ('newest', 'Eng yangi'),
-                              ('nearest', 'Eng yaqin'),
                               ('completed', 'Ko‘p xizmat bajargan'),
                               ('rating', 'Yuqori reyting'),
                             ])
@@ -1300,7 +1153,10 @@ class _MainContentState extends State<MainContent> {
                                 label: label.tr,
                                 selected:
                                     funcController.serviceSort.value == value,
-                                onTap: () => _selectServiceSort(value),
+                                onTap:
+                                    () =>
+                                        funcController.serviceSort.value =
+                                            value,
                               ),
                           ],
                         ),

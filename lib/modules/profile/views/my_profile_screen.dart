@@ -145,7 +145,6 @@ class MyProfileScreenState extends State<MyProfileScreen> {
           AppSectionLabel(text: 'Tezkor statistika'.tr),
           AppReveal(delay: AppReveal.step(1), child: _buildStats(user)),
           const SizedBox(height: 14),
-          AppSectionLabel(text: 'Faoliyatim'.tr),
           AppTile(
             icon: LucideIcons.megaphone,
             title: 'E’lonlarim'.tr,
@@ -182,10 +181,7 @@ class MyProfileScreenState extends State<MyProfileScreen> {
                 'Xizmatlaringiz, holatingiz va buyurtmalarni boshqaring'.tr,
             onTap: () => Get.to(() => const ServiceProviderScreen()),
           ),
-          const SizedBox(height: 4),
-          AppSectionLabel(text: 'Tezkor funksiyalar'.tr),
-          _buildQuickAccess(user),
-          const SizedBox(height: 10),
+          ..._contactAndPrivacyTiles(user),
           AppTile(
             icon: LucideIcons.headset,
             title: 'Qo‘llab-quvvatlash'.tr,
@@ -497,48 +493,46 @@ class MyProfileScreenState extends State<MyProfileScreen> {
     );
   }
 
-  Widget _buildQuickAccess(UserMe? user) {
-    return Column(
-      children: [
-        AppReveal(
-          delay: AppReveal.step(3),
-          child: AppTile(
-            icon: LucideIcons.phone,
-            title: 'Telefon raqam'.tr,
-            subtitle: _phoneNumber(user),
-            onTap:
-                () =>
-                    _phoneNumber(user) == 'Kiritilmagan'.tr
-                        ? showDialog<void>(
-                          context: context,
-                          builder: (_) => const PhoneLinkDialog(),
-                        )
-                        : _showContactDialog(
-                          'Telefon raqam'.tr,
-                          _phoneNumber(user),
-                        ),
-          ),
+  List<Widget> _contactAndPrivacyTiles(UserMe? user) {
+    return [
+      AppReveal(
+        delay: AppReveal.step(3),
+        child: AppTile(
+          icon: LucideIcons.phone,
+          title: 'Telefon raqam'.tr,
+          subtitle: _phoneNumber(user),
+          onTap:
+              () =>
+                  _phoneNumber(user) == 'Kiritilmagan'.tr
+                      ? showDialog<void>(
+                        context: context,
+                        builder: (_) => const PhoneLinkDialog(),
+                      )
+                      : _showContactDialog(
+                        'Telefon raqam'.tr,
+                        _phoneNumber(user),
+                      ),
         ),
-        AppReveal(
-          delay: AppReveal.step(4),
-          child: AppTile(
-            icon: LucideIcons.mail,
-            title: 'Email manzil'.tr,
-            subtitle: _emailAddress(user),
-            onTap: () => _editContactEmail(user),
-          ),
+      ),
+      AppReveal(
+        delay: AppReveal.step(4),
+        child: AppTile(
+          icon: LucideIcons.mail,
+          title: 'Email manzil'.tr,
+          subtitle: _emailAddress(user),
+          onTap: () => _editContactEmail(user),
         ),
-        AppReveal(
-          delay: AppReveal.step(5),
-          child: AppTile(
-            icon: LucideIcons.lockKeyhole,
-            title: 'Xavfsizlik va Maxfiylik'.tr,
-            subtitle: 'Hisobingizni himoyalash'.tr,
-            onTap: () => Get.to(() => PrivacyScreen()),
-          ),
+      ),
+      AppReveal(
+        delay: AppReveal.step(5),
+        child: AppTile(
+          icon: LucideIcons.lockKeyhole,
+          title: 'Xavfsizlik va Maxfiylik'.tr,
+          subtitle: 'Hisobingizni himoyalash'.tr,
+          onTap: () => Get.to(() => PrivacyScreen()),
         ),
-      ],
-    );
+      ),
+    ];
   }
 
   List<Widget> _buildPersonalInfo(UserMe? user) {

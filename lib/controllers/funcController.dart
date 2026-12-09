@@ -69,10 +69,6 @@ class FuncController extends GetxController {
   final RxnString serviceAvailability = RxnString();
   final RxInt serviceExperienceMin = 0.obs;
   final RxString serviceSort = 'newest'.obs;
-  final RxnDouble serviceLatitude = RxnDouble();
-  final RxnDouble serviceLongitude = RxnDouble();
-  final RxInt serviceRadiusKm = 25.obs;
-  final RxBool nearbySearchEnabled = false.obs;
 
   final List<Worker> _filterWorkers = <Worker>[];
 
@@ -288,10 +284,6 @@ class FuncController extends GetxController {
     serviceAvailability.value = null;
     serviceExperienceMin.value = 0;
     serviceSort.value = 'newest';
-    serviceLatitude.value = null;
-    serviceLongitude.value = null;
-    serviceRadiusKm.value = 25;
-    nearbySearchEnabled.value = false;
     employmentType.value = null;
     sortPrice.value = null;
     minPrice.value = null;
