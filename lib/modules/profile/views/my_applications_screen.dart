@@ -3,6 +3,8 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../common/widgets/app_ui.dart';
 import '../../../controllers/api_controller.dart';
+import '../../main/views/post_detail_screen.dart';
+import '../../../config/routes/app_routes.dart';
 
 class MyApplicationsScreen extends StatefulWidget {
   const MyApplicationsScreen({super.key});
@@ -68,6 +70,38 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Murojaatni qaytarib olib bo‘lmadi.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _openPost(Map<String, dynamic> application) async {
+    final post = application['post'];
+    final id = int.tryParse('${post is Map ? post['id'] : ''}');
+    if (id == null) return;
+    try {
+      final detail = await _api.fetchPostDetail(id);
+      if (detail == null) throw StateError('Post missing');
+      if (mounted) Get.to(() => PostDetailScreen(post: detail));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('E’lonni ochib bo‘lmadi.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _openChat(Map<String, dynamic> application) async {
+    final id = int.tryParse('${application['chat_room_id'] ?? ''}');
+    if (id == null) return;
+    try {
+      final room = await _api.fetchChatRoom(id);
+      if (mounted) Get.toNamed(AppRoutes.messagesDetail, arguments: room);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Suhbatni ochib bo‘lmadi.')),
         );
       }
     }
@@ -139,6 +173,20 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
                                   const SizedBox(height: 10),
                                   Text(message),
                                 ],
+                                const SizedBox(height: 8),
+                                Wrap(spacing: 8, children: [
+                                  TextButton.icon(
+                                    onPressed: () => _openPost(application),
+                                    icon: const Icon(LucideIcons.externalLink),
+                                    label: const Text('E’lonni ko‘rish'),
+                                  ),
+                                  if (application['chat_room_id'] != null)
+                                    TextButton.icon(
+                                      onPressed: () => _openChat(application),
+                                      icon: const Icon(LucideIcons.messageCircle),
+                                      label: const Text('Suhbatni ochish'),
+                                    ),
+                                ]),
                                 if (status == 'pending') ...[
                                   const SizedBox(height: 8),
                                   TextButton(
