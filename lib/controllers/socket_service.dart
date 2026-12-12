@@ -86,11 +86,22 @@ class SocketService {
   }
 
   // Messaging
-  void sendMessage({required int chatRoomId, required String content}) {
-    if (!isConnected) return _notifyError('Socket ulanmagan');
+  Future<bool> sendMessage({
+    required int chatRoomId,
+    required String content,
+  }) async {
+    if (!isConnected) {
+      _notifyError('Socket ulanmagan');
+      return false;
+    }
     final payload = {'chatRoomId': chatRoomId, 'content': content};
-    _socket!.emit('sendMessage', payload);
-    _log('emit sendMessage: $payload');
+    try {
+      await _socket!.timeout(10000).emitWithAckAsync('sendMessage', payload);
+      return true;
+    } catch (_) {
+      _notifyError('Xabar yuborilmadi. Qayta urinib ko‘ring.');
+      return false;
+    }
   }
 
   // Presence (Serverdagi event nomi hozir "udatePresence")

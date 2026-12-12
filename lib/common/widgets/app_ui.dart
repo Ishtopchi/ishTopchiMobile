@@ -301,6 +301,7 @@ class AppTile extends StatelessWidget {
     this.onTap,
     this.iconColor,
     this.danger = false,
+    this.grouped = false,
   });
 
   final IconData icon;
@@ -316,6 +317,9 @@ class AppTile extends StatelessWidget {
   /// Xavfli harakat (masalan oʻchirish) — belgi va yozuv qizil boʻladi.
   final bool danger;
 
+  /// Ro‘yxat ichida ishlatilsa, alohida karta va tashqi oraliq chizilmaydi.
+  final bool grouped;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -323,77 +327,82 @@ class AppTile extends StatelessWidget {
     final radius = BorderRadius.circular(AppTheme.radiusCard);
     final accent = danger ? colors.error : (iconColor ?? colors.primary);
 
+    final content = InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        decoration: BoxDecoration(
+          borderRadius: grouped ? null : radius,
+          border:
+              grouped
+                  ? null
+                  : Border.all(
+                    color: colors.onSurface.withValues(alpha: 0.08),
+                    width: 1,
+                  ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(icon, size: 18, color: accent),
+            ),
+            const SizedBox(width: 13),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: danger ? colors.error : colors.onSurface,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 12.5,
+                        color: colors.onSurface.withValues(alpha: 0.58),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (trailing != null) ...[
+              const SizedBox(width: 10),
+              trailing!,
+            ] else if (onTap != null) ...[
+              const SizedBox(width: 10),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: colors.onSurface.withValues(alpha: 0.35),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+    if (grouped) return content;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
         color: theme.cardTheme.color ?? colors.surfaceContainer,
         borderRadius: radius,
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              border: Border.all(
-                color: colors.onSurface.withValues(alpha: 0.08),
-                width: 1,
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  child: Icon(icon, size: 18, color: accent),
-                ),
-                const SizedBox(width: 13),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: danger ? colors.error : colors.onSurface,
-                        ),
-                      ),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          subtitle!,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 12.5,
-                            color: colors.onSurface.withValues(alpha: 0.58),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (trailing != null) ...[
-                  const SizedBox(width: 10),
-                  trailing!,
-                ] else if (onTap != null) ...[
-                  const SizedBox(width: 10),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 20,
-                    color: colors.onSurface.withValues(alpha: 0.35),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
+        child: content,
       ),
     );
   }

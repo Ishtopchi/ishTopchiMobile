@@ -65,12 +65,13 @@ class PostCard extends StatelessWidget {
       fixedColumns: AppBreakpoints.fixedGridColumns(context),
       mediaAspectRatio: _mediaAspectRatio,
       mediaInset: shell.horizontal + border,
-      // +1 — kasr piksellarni yaxlitlashdagi farq uchun.
+      // Matn balandligidagi shrift yaxlitlashlari tor ekranda 4–8 px
+      // farq qiladi; kichik zaxira pastki qatorning kesilishini oldini oladi.
       extraHeight:
           shell.vertical +
           border +
           _gridBodyHeight(context, mePost: mePost) +
-          1,
+          12,
     );
   }
 
@@ -760,9 +761,10 @@ class PostCard extends StatelessWidget {
         '${post.user?.firstName ?? ''} ${post.user?.lastName ?? ''}'.trim();
     final date = _relativeDate(post.createdAt);
     final postedAt = _parseIso(post.createdAt)?.toLocal();
-    final dateAndTime = postedAt == null
-        ? date
-        : '$date ${DateFormat('HH:mm').format(postedAt)}';
+    final dateAndTime =
+        postedAt == null
+            ? date
+            : '$date ${DateFormat('HH:mm').format(postedAt)}';
     // Avatar ekranda 22 dp — shu oʻlchamda dekodlanadi.
     final avatarSize =
         _avatarRadius * 2 * MediaQuery.devicePixelRatioOf(context);

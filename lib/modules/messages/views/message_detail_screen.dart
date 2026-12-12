@@ -584,6 +584,39 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
     );
   }
 
+  Future<void> _sendTextMessage() async {
+    final messageContent = _textController.text.trim();
+    if (messageContent.isEmpty || _isSending) return;
+    setState(() => _isSending = true);
+    final sent = await _socketService.sendMessage(
+      chatRoomId: _room.id,
+      content: messageContent,
+    );
+    if (!mounted) return;
+    setState(() {
+      _isSending = false;
+      if (sent && _textController.text.trim() == messageContent) {
+        _textController.clear();
+      }
+    });
+  }
+
+  Future<void> _saveEditedMessage() async {
+    final messageId = _editingMessageId;
+    final content = _textController.text.trim();
+    if (messageId == null || content.isEmpty || _isSending) return;
+    setState(() => _isSending = true);
+    final saved = await _updateMessage(messageId, content);
+    if (!mounted) return;
+    setState(() {
+      _isSending = false;
+      if (saved) {
+        _editingMessageId = null;
+        if (_textController.text.trim() == content) _textController.clear();
+      }
+    });
+  }
+
   Widget _buildResumeMessageBubble(
     BuildContext context,
     Map<String, dynamic> msg,
@@ -1102,9 +1135,11 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
                   controller: _textController,
                   minLines: 1,
                   maxLines: 4,
+                  maxLength: 2000,
                   textCapitalization: TextCapitalization.sentences,
                   style: theme.textTheme.bodyMedium,
                   decoration: InputDecoration(
+                    counterText: '',
                     hintText:
                         isEditing
                             ? 'Xabarni tahrirlash'.tr
@@ -1121,57 +1156,13 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
                 // Update button
                 _SendButton(
                   icon: LucideIcons.check,
-                  onPressed: () {
-                    if (_textController.text.trim().isNotEmpty && !_isSending) {
-                      final messageContent = _textController.text.trim();
-                      if (messageContent.isEmpty) return;
-
-                      setState(() {
-                        _isSending = true;
-                      });
-
-                      _updateMessage(_editingMessageId!, messageContent).then((
-                        _,
-                      ) {
-                        setState(() {
-                          _editingMessageId = null;
-                          _textController.clear();
-                          _isSending = false;
-                        });
-                      });
-                    }
-                  },
+                  onPressed: _saveEditedMessage,
                 ),
               ] else ...[
                 // Send button (normal mode)
                 _SendButton(
                   icon: LucideIcons.send,
-                  onPressed: () {
-                    if (_textController.text.isNotEmpty && !_isSending) {
-                      final messageContent = _textController.text.trim();
-                      if (messageContent.isEmpty) return;
-
-                      setState(() {
-                        _isSending = true;
-                      });
-
-                      _textController.clear();
-
-                      // Send message via socket for real-time delivery
-                      _socketService.sendMessage(
-                        chatRoomId: _room.id,
-                        content: messageContent,
-                      );
-
-                      // Reset sending flag after a short delay
-                      Future.delayed(const Duration(milliseconds: 500), () {
-                        if (!mounted) return;
-                        setState(() {
-                          _isSending = false;
-                        });
-                      });
-                    }
-                  },
+                  onPressed: _sendTextMessage,
                 ),
               ],
             ],
@@ -1187,35 +1178,6 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
       appBar: _buildAppBar(context),
       body: SafeArea(top: false, child: _buildBody(context)),
     );
-  }
-
-  void _handleMenuSelection(String value) {
-    switch (value) {
-      case 'delete':
-        Get.snackbar(
-          'Xabar',
-          'Xabar o\'chirildi!',
-          backgroundColor: AppColors.primaryColor,
-          colorText: AppColors.textColor,
-        );
-        break;
-      case 'block':
-        Get.snackbar(
-          'Xabar',
-          'Foydalanuvchi bloklandi!',
-          backgroundColor: AppColors.primaryColor,
-          colorText: AppColors.textColor,
-        );
-        break;
-      case 'report':
-        Get.snackbar(
-          'Xabar',
-          'Shikoyat yuborildi!',
-          backgroundColor: AppColors.primaryColor,
-          colorText: AppColors.textColor,
-        );
-        break;
-    }
   }
 
   void _showMessageOptions(
@@ -1307,7 +1269,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
     _scrollToBottom();
   }
 
-  Future<void> _updateMessage(int messageId, String newContent) async {
+  Future<bool> _updateMessage(int messageId, String newContent) async {
     try {
       final response = await _apiController.updateMessage(
         messageId,
@@ -1322,6 +1284,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
           }
         });
         ShowToast.show('Muvaffaqiyat', 'Xabar tahrirlandi', 3, 1);
+        return true;
       } else {
         ShowToast.show(
           'Xatolik',
@@ -1334,6 +1297,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
       debugPrint('Error updating message: $e');
       ShowToast.show('Xatolik', 'Xabarni tahrirlashda xatolik yuz berdi', 3, 1);
     }
+    return false;
   }
 
   Future<void> _deleteMessage(Map<String, dynamic> msg) async {
@@ -1357,74 +1321,6 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
       debugPrint('Error deleting message: $e');
       ShowToast.show('Xatolik', 'Xabarni o\'chirishda xatolik yuz berdi', 3, 1);
     }
-  }
-
-  void _showMoreOptions(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppColors.cardColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(AppTheme.radiusSheet),
-        ),
-      ),
-      builder: (context) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(Icons.delete, color: AppColors.red),
-              title: Text(
-                'Xabarni o\'chirish',
-                style: TextStyle(color: AppColors.textColor),
-              ),
-              onTap: () {
-                Navigator.of(context).pop();
-                Get.snackbar(
-                  'Xabar',
-                  'Xabar o‘chirildi!',
-                  backgroundColor: AppColors.primaryColor,
-                  colorText: AppColors.textColor,
-                );
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.block, color: AppColors.red),
-              title: Text(
-                'Foydalanuvchini bloklash',
-                style: TextStyle(color: AppColors.textColor),
-              ),
-              onTap: () {
-                Navigator.of(context).pop();
-                Get.snackbar(
-                  'Xabar',
-                  'Foydalanuvchi bloklandi!',
-                  backgroundColor: AppColors.primaryColor,
-                  colorText: AppColors.textColor,
-                );
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.report, color: AppColors.red),
-              title: Text(
-                'Shikoyat qilish',
-                style: TextStyle(color: AppColors.textColor),
-              ),
-              onTap: () {
-                Navigator.of(context).pop();
-                Get.snackbar(
-                  'Xabar',
-                  'Shikoyat yuborildi!',
-                  backgroundColor: AppColors.primaryColor,
-                  colorText: AppColors.textColor,
-                );
-              },
-            ),
-            SizedBox(height: AppDimensions.paddingLarge),
-          ],
-        );
-      },
-    );
   }
 
   void _showResumeDialog(BuildContext context, {dynamic resume}) {

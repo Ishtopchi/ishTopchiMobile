@@ -60,7 +60,14 @@ class _MainContentState extends State<MainContent> {
   );
 
   String? get _searchPostType {
-    return funcController.mainFeedFilter.value == 'SERVICE' ? 'SERVICE' : 'JOB';
+    if (funcController.mainFeedFilter.value == 'SERVICE') return 'SERVICE';
+    if (funcController.mainFeedFilter.value == 'JOB' ||
+        funcController.jobType.value != null) {
+      return 'JOB';
+    }
+    // Asosiy qidiruv barcha eʼlonlarni qamrab oladi. "ish" va "xizmat"
+    // kabi so‘zlardan turini server aniqlaydi.
+    return null;
   }
 
   void _selectMainFeedFilter(String value) {
@@ -69,10 +76,6 @@ class _MainContentState extends State<MainContent> {
       funcController.mainFeedFilter.value = next;
       _serviceSearchSelected = next == 'SERVICE';
       funcController.serviceSearchMode.value = _serviceSearchSelected;
-      if (!widget.focusSearch) {
-        funcController.searchQuery.value = '';
-        _searchController.clear();
-      }
       funcController.jobType.value =
           const {'FULL_TIME', 'DAILY', 'REMOTE'}.contains(next) ? next : null;
       funcController.employmentType.value = null;
@@ -283,15 +286,15 @@ class _MainContentState extends State<MainContent> {
           )
         else ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: _buildHomeHero(context),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
             child: AppReveal(child: _buildSearchRow(context)),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
             child: Obx(() => _buildHomeActions(context)),
           ),
         ],
@@ -318,141 +321,102 @@ class _MainContentState extends State<MainContent> {
   Widget _buildHomeHero(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            colors.primary,
-            Color.lerp(colors.primary, Colors.black, .24)!,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Ish va xizmatlarni toping'.tr,
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+            letterSpacing: -.5,
+          ),
         ),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: colors.primary.withValues(alpha: .2),
-            blurRadius: 22,
-            offset: const Offset(0, 10),
+        const SizedBox(height: 4),
+        Text(
+          'E’lon egasi bilan bevosita bog‘laning'.tr,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurface.withValues(alpha: .65),
           ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: 12,
-            top: 12,
-            bottom: 12,
-            child: Icon(
-              LucideIcons.sparkles,
-              size: 92,
-              color: colors.onPrimary.withValues(alpha: .18),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 92, 18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        ),
+      ],
+    );
+  }
+
+  Widget _homeModeButton(
+    BuildContext context, {
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return Expanded(
+      child: Material(
+        color: selected ? colors.primary : Colors.transparent,
+        borderRadius: BorderRadius.circular(13),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(13),
+          child: SizedBox(
+            height: 43,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(
-                  'Sizga mos ish va xizmatlarni toping!'.tr,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    color: colors.onPrimary,
-                    fontWeight: FontWeight.w800,
-                    height: 1.12,
+                Flexible(
+                  child: Text(
+                    label.tr,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: selected ? colors.onPrimary : colors.onSurface,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 7),
-                Text(
-                  'Minglab e’lonlar va qulay qidiruv bir joyda.'.tr,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onPrimary.withValues(alpha: .86),
-                    height: 1.35,
-                  ),
-                ),
-                const SizedBox(height: 13),
-                FilledButton.icon(
-                  onPressed: () => _searchFocusNode.requestFocus(),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: colors.onPrimary,
-                    foregroundColor: colors.primary,
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  icon: const Icon(LucideIcons.search, size: 16),
-                  label: Text('Ish qidirishni boshlash'.tr),
                 ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 
   Widget _buildHomeActions(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final actions = <
-      ({
-        String title,
-        String subtitle,
-        String filter,
-        IconData icon,
-        Color tint,
-        VoidCallback onTap,
-      })
-    >[
-      (
-        title: 'Doimiy ishlar',
-        subtitle: 'Doimiy ish o‘rinlari',
-        filter: 'FULL_TIME',
-        icon: LucideIcons.search,
-        tint: colors.primary,
-        onTap: () => _selectMainFeedFilter('FULL_TIME'),
+    final selected = funcController.mainFeedFilter.value;
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(17),
       ),
-      (
-        title: 'Xizmatlar',
-        subtitle: 'Ustalar va xizmatlar',
-        filter: 'SERVICE',
-        icon: LucideIcons.wrench,
-        tint: const Color(0xFF159B8C),
-        onTap: () => _selectMainFeedFilter('SERVICE'),
-      ),
-      (
-        title: 'Kunlik ishlar',
-        subtitle: 'Qisqa muddatli ish',
-        filter: 'DAILY',
-        icon: LucideIcons.calendarDays,
-        tint: const Color(0xFFE7A12B),
-        onTap: () => _selectMainFeedFilter('DAILY'),
-      ),
-      (
-        title: 'Masofaviy ishlar',
-        subtitle: 'Frilanserlik ishlar',
-        filter: 'REMOTE',
-        icon: LucideIcons.laptop,
-        tint: const Color(0xFF8056D9),
-        onTap: () => _selectMainFeedFilter('REMOTE'),
-      ),
-    ];
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var i = 0; i < actions.length; i++) ...[
-          if (i > 0) const SizedBox(width: 8),
-          Expanded(
-            child: _HomeActionTile(
-              title: actions[i].title.tr,
-              subtitle: actions[i].subtitle.tr,
-              selected:
-                  funcController.mainFeedFilter.value == actions[i].filter,
-              icon: actions[i].icon,
-              tint: actions[i].tint,
-              onTap: actions[i].onTap,
-            ),
+      child: Row(
+        children: [
+          _homeModeButton(
+            context,
+            label: 'Barchasi',
+            selected: selected == 'ALL',
+            onTap: () {
+              if (selected != 'ALL') _selectMainFeedFilter('ALL');
+            },
+          ),
+          _homeModeButton(
+            context,
+            label: 'Ishlar',
+            selected: selected == 'JOB',
+            onTap: () {
+              if (selected != 'JOB') _selectMainFeedFilter('JOB');
+            },
+          ),
+          _homeModeButton(
+            context,
+            label: 'Xizmatlar',
+            selected: selected == 'SERVICE',
+            onTap: () {
+              if (selected != 'SERVICE') _selectMainFeedFilter('SERVICE');
+            },
           ),
         ],
-      ],
+      ),
     );
   }
 
@@ -474,7 +438,8 @@ class _MainContentState extends State<MainContent> {
                     'SERVICE' => 'Xizmatlar'.tr,
                     'DAILY' => 'Kunlik ishlar'.tr,
                     'REMOTE' => 'Masofaviy ishlar'.tr,
-                    _ => 'Sizga mos ishlar'.tr,
+                    'JOB' => 'Ish e’lonlari'.tr,
+                    _ => 'So‘nggi e’lonlar'.tr,
                   },
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w800,
@@ -483,31 +448,12 @@ class _MainContentState extends State<MainContent> {
               ),
               const SizedBox(height: 3),
               Obx(
-                () => Row(
-                  children: [
-                    Icon(LucideIcons.mapPin, size: 13, color: muted),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        '${funcController.userMe.value.data?.district?.name ?? 'Viloyat'.tr} · ${funcController.totalPosts.value} ${'ta e’lon'.tr}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: muted,
-                        ),
-                      ),
-                    ),
-                  ],
+                () => Text(
+                  '${funcController.totalPosts.value} ${'ta e’lon'.tr}',
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
                 ),
               ),
             ],
-          ),
-        ),
-        Flexible(
-          flex: 2,
-          child: TextButton(
-            onPressed: () => _searchFocusNode.requestFocus(),
-            child: Text('Barchasini ko‘rish'.tr, textAlign: TextAlign.center),
           ),
         ),
       ],
@@ -558,8 +504,6 @@ class _MainContentState extends State<MainContent> {
   }
 
   Widget _buildQuickCategories(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final categories = funcController.categories.take(8).toList();
     if (categories.isEmpty) return const SizedBox.shrink();
     return SizedBox(
@@ -604,89 +548,6 @@ class _MainContentState extends State<MainContent> {
                       funcController.selectedCategory.value = id;
                       _reloadFromStart();
                     },
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildQuickJobFilters(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    const options = <(String?, String)>[
-      (null, 'Barchasi'),
-      ('DAILY', 'Kunlik'),
-      ('FULL_TIME', 'Doimiy'),
-      ('REMOTE', 'Masofaviy'),
-    ];
-    return SizedBox(
-      height: 34,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: options.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 7),
-        itemBuilder: (context, index) {
-          final (value, label) = options[index];
-          final selected = funcController.jobType.value == value;
-          return ChoiceChip(
-            label: Text(label.tr),
-            selected: selected,
-            showCheckmark: false,
-            onSelected: (_) {
-              funcController.jobType.value = value;
-              _reloadFromStart();
-            },
-            selectedColor: colors.primary,
-            backgroundColor: colors.surfaceContainerHighest.withValues(
-              alpha: .6,
-            ),
-            side: BorderSide.none,
-            labelStyle: TextStyle(
-              color: selected ? colors.onPrimary : colors.onSurface,
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 5),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildQuickServiceFilters(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    const options = <(String?, String)>[
-      (null, 'Barchasi'),
-      ('AVAILABLE', 'Bo‘shman'),
-      ('BUSY', 'Bandman'),
-    ];
-    return SizedBox(
-      height: 34,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: options.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 7),
-        itemBuilder: (context, index) {
-          final (value, label) = options[index];
-          final selected = funcController.serviceAvailability.value == value;
-          return ChoiceChip(
-            label: Text(label.tr),
-            selected: selected,
-            showCheckmark: false,
-            onSelected: (_) {
-              setState(() => funcController.serviceAvailability.value = value);
-              _reloadFromStart();
-            },
-            selectedColor: colors.primary,
-            backgroundColor: colors.surfaceContainerHighest.withValues(
-              alpha: .6,
-            ),
-            side: BorderSide.none,
-            labelStyle: TextStyle(
-              color: selected ? colors.onPrimary : colors.onSurface,
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 5),
           );
         },
       ),
@@ -774,13 +635,19 @@ class _MainContentState extends State<MainContent> {
       );
       Get.snackbar('Saqlandi', 'Mos yangi e’lonlar haqida xabar olasiz');
     } catch (_) {
-      Get.snackbar('Saqlanmadi', 'Bu qidiruv oldin saqlangan yoki tarmoqda xato bor');
+      Get.snackbar(
+        'Saqlanmadi',
+        'Bu qidiruv oldin saqlangan yoki tarmoqda xato bor',
+      );
     }
   }
 
   Future<void> _showSavedSearches() async {
     if (funcController.getToken()?.isNotEmpty != true) {
-      Get.snackbar('Kirish kerak', 'Saqlangan qidiruvlar uchun akkauntga kiring');
+      Get.snackbar(
+        'Kirish kerak',
+        'Saqlangan qidiruvlar uchun akkauntga kiring',
+      );
       return;
     }
     List<Map<String, dynamic>> searches;
@@ -794,65 +661,91 @@ class _MainContentState extends State<MainContent> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, sheetSetState) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Saqlangan qidiruvlar', style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 12),
-                if (searches.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 24),
-                    child: Text('Hozircha saqlangan qidiruv yo‘q'),
+      builder:
+          (sheetContext) => StatefulBuilder(
+            builder:
+                (sheetContext, sheetSetState) => SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Saqlangan qidiruvlar',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 12),
+                        if (searches.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 24),
+                            child: Text('Hozircha saqlangan qidiruv yo‘q'),
+                          ),
+                        ...searches.map(
+                          (search) => ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(
+                              Icons.notifications_active_outlined,
+                            ),
+                            title: Text(
+                              (search['query']?.toString().isNotEmpty == true)
+                                  ? search['query'].toString()
+                                  : 'Barcha e’lonlar',
+                            ),
+                            subtitle: Text(
+                              search['post_type'] == 'SERVICE'
+                                  ? 'Xizmatlar'
+                                  : search['post_type'] == 'JOB'
+                                  ? 'Ish e’lonlari'
+                                  : 'Barcha e’lonlar',
+                            ),
+                            trailing: IconButton(
+                              tooltip: 'O‘chirish',
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () async {
+                                try {
+                                  await apiController.deleteSavedSearch(
+                                    search['id'] as int,
+                                  );
+                                  sheetSetState(() => searches.remove(search));
+                                } catch (_) {
+                                  Get.snackbar(
+                                    'Xatolik',
+                                    'Qidiruvni o‘chirib bo‘lmadi',
+                                  );
+                                }
+                              },
+                            ),
+                            onTap: () async {
+                              Navigator.of(sheetContext).pop();
+                              final regionId = search['region_id'] as int?;
+                              final districtId = search['district_id'] as int?;
+                              funcController.selectedRegion.value =
+                                  regionId ?? -1;
+                              funcController.selectedDistrict.value =
+                                  districtId;
+                              if (regionId != null) {
+                                final districts = await apiController
+                                    .fetchDistricts(regionId);
+                                funcController.districts.assignAll(districts);
+                              }
+                              final service = search['post_type'] == 'SERVICE';
+                              funcController.mainFeedFilter.value =
+                                  service ? 'SERVICE' : 'ALL';
+                              funcController.serviceSearchMode.value = service;
+                              setState(() => _serviceSearchSelected = service);
+                              final query = search['query']?.toString() ?? '';
+                              _searchController.text = query;
+                              funcController.searchQuery.value = query;
+                              await _loadSearchResults(query);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ...searches.map((search) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.notifications_active_outlined),
-                  title: Text((search['query']?.toString().isNotEmpty == true)
-                      ? search['query'].toString() : 'Barcha e’lonlar'),
-                  subtitle: Text(search['post_type'] == 'SERVICE'
-                      ? 'Xizmatlar' : 'Ish e’lonlari'),
-                  trailing: IconButton(
-                    tooltip: 'O‘chirish',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () async {
-                      try {
-                        await apiController.deleteSavedSearch(search['id'] as int);
-                        sheetSetState(() => searches.remove(search));
-                      } catch (_) {
-                        Get.snackbar('Xatolik', 'Qidiruvni o‘chirib bo‘lmadi');
-                      }
-                    },
-                  ),
-                  onTap: () async {
-                    Navigator.of(sheetContext).pop();
-                    final regionId = search['region_id'] as int?;
-                    final districtId = search['district_id'] as int?;
-                    funcController.selectedRegion.value = regionId ?? -1;
-                    funcController.selectedDistrict.value = districtId;
-                    if (regionId != null) {
-                      final districts = await apiController.fetchDistricts(regionId);
-                      funcController.districts.assignAll(districts);
-                    }
-                    final service = search['post_type'] == 'SERVICE';
-                    funcController.mainFeedFilter.value = service ? 'SERVICE' : 'ALL';
-                    funcController.serviceSearchMode.value = service;
-                    setState(() => _serviceSearchSelected = service);
-                    final query = search['query']?.toString() ?? '';
-                    _searchController.text = query;
-                    funcController.searchQuery.value = query;
-                    await _loadSearchResults(query);
-                  },
-                )),
-              ],
-            ),
+                ),
           ),
-        ),
-      ),
     );
   }
 
@@ -884,11 +777,13 @@ class _MainContentState extends State<MainContent> {
             child: TextField(
               controller: _searchController,
               focusNode: _searchFocusNode,
+              maxLength: 120,
               style: Theme.of(context).textTheme.bodyLarge,
               textInputAction: TextInputAction.search,
               // Bezak mavzudagi `inputDecorationTheme` dan keladi.
               decoration: InputDecoration(
-                hintText: 'Qidirish...'.tr,
+                hintText: 'Kasb yoki xizmatni qidiring'.tr,
+                counterText: '',
                 prefixIcon: Icon(LucideIcons.search, size: 19, color: muted),
                 // Matn boʻlsa — tozalash tugmasi yumshoq paydo boʻladi.
                 suffixIcon: ValueListenableBuilder<TextEditingValue>(
@@ -934,16 +829,6 @@ class _MainContentState extends State<MainContent> {
             ),
           ),
           const SizedBox(width: 10),
-          IconButton(
-            tooltip: 'Qidiruvni saqlash',
-            icon: const Icon(Icons.bookmark_add_outlined),
-            onPressed: _saveCurrentSearch,
-          ),
-          IconButton(
-            tooltip: 'Saqlangan qidiruvlar',
-            icon: const Icon(Icons.bookmarks_outlined),
-            onPressed: _showSavedSearches,
-          ),
           Obx(
             () => _FilterButton(
               activeCount: _activeFilterCount,
@@ -956,96 +841,6 @@ class _MainContentState extends State<MainContent> {
   }
 
   /// Eʼlonlar soni, joylashuv va koʻrinish almashtirgichi.
-  Widget _buildFeedHeader(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final muted = colors.onSurface.withValues(alpha: 0.55);
-
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Obx(
-                () => _AnimatedCount(
-                  value: funcController.totalPosts.value,
-                  suffix: 'ta e’lon'.tr,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Obx(() {
-                final selectedDistrictId =
-                    funcController.selectedDistrict.value;
-                final selectedDistrict =
-                    selectedDistrictId == null
-                        ? null
-                        : funcController.districts
-                            .where(
-                              (district) =>
-                                  district['id'] == selectedDistrictId,
-                            )
-                            .firstOrNull;
-                final selectedRegionId = funcController.selectedRegion.value;
-                final selectedRegion =
-                    funcController.regions
-                        .where((region) => region['id'] == selectedRegionId)
-                        .firstOrNull;
-                final districtName =
-                    selectedRegionId == -1
-                        ? 'Butun O‘zbekiston'
-                        : selectedDistrict?['name']?.toString() ??
-                            (selectedRegionId != null
-                                ? 'Butun ${selectedRegion?['name'] ?? 'viloyat'}'
-                                : funcController
-                                        .userMe
-                                        .value
-                                        .data
-                                        ?.district
-                                        ?.name ??
-                                    'Viloyat'.tr);
-
-                return Row(
-                  children: [
-                    Icon(LucideIcons.mapPin, size: 13, color: muted),
-                    const SizedBox(width: 5),
-                    Flexible(
-                      child: Text(
-                        districtName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 12.5,
-                          color: muted,
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              }),
-            ],
-          ),
-        ),
-        const SizedBox(width: 12),
-        Obx(
-          () => _ViewToggle(
-            isGrid: funcController.isGridView.value,
-            onChanged: (grid) => funcController.isGridView.value = grid,
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// Eʼlonlar roʻyxati — katak yoki roʻyxat koʻrinishida.
-  ///
-  /// Slayver qaytaradi: u `SmartRefresher` ning oʻz aylanadigan koʻrinishiga
-  /// qoʻshiladi va roʻyxat dangasa (lazy) boʻlib qoladi — faqat koʻrinib
-  /// turgan kartalar quriladi.
-  ///
-  /// `isGridView` shu yerda oʻqiladi: chaqiruv `Obx` ichida boʻlgani uchun
-  /// koʻrinish almashganda roʻyxat qayta quriladi.
   Widget _buildList(
     BuildContext context, {
     required int itemCount,
@@ -1099,36 +894,18 @@ class _MainContentState extends State<MainContent> {
   final RxBool _applyingFilters = false.obs;
 
   void _showFilterDialog(BuildContext context) {
-    // Roʻyxatlar hali yuklanmagan boʻlsa — yuklab olamiz.
+    // Filtrni ochishning o‘zi hududni tanlab qo‘ymasligi kerak.
     if (funcController.regions.isEmpty) {
       apiController.fetchRegions().then((regions) {
         funcController.regions.assignAll(regions);
-        if (regions.isNotEmpty && funcController.selectedRegion.value == null) {
-          final profileDistrict = funcController.userMe.value.data?.district;
-          final profileRegionId = profileDistrict?.region?.id;
-          final availableRegionIds =
-              regions.map((region) => region['id'] as int).toSet();
-          final initialRegionId =
-              profileRegionId != null &&
-                      availableRegionIds.contains(profileRegionId)
-                  ? profileRegionId
-                  : regions.first['id'] as int;
-          funcController.selectedRegion.value = initialRegionId;
-          apiController.fetchDistricts(initialRegionId).then((districts) {
-            funcController.districts.assignAll(districts);
-            if (districts.isNotEmpty &&
-                funcController.selectedDistrict.value == null) {
-              final availableDistrictIds =
-                  districts.map((district) => district['id'] as int).toSet();
-              final profileDistrictId = profileDistrict?.id;
-              funcController.selectedDistrict.value =
-                  profileDistrictId != null &&
-                          availableDistrictIds.contains(profileDistrictId)
-                      ? profileDistrictId
-                      : districts.first['id'] as int;
-            }
-          });
-        }
+      });
+    }
+    final selectedRegion = funcController.selectedRegion.value;
+    if (selectedRegion != null &&
+        selectedRegion > 0 &&
+        funcController.districts.isEmpty) {
+      apiController.fetchDistricts(selectedRegion).then((districts) {
+        funcController.districts.assignAll(districts);
       });
     }
     if (funcController.categories.isEmpty) {
@@ -1301,6 +1078,33 @@ class _MainContentState extends State<MainContent> {
                           ],
                         ),
                       ],
+                      const SizedBox(height: 18),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          TextButton.icon(
+                            onPressed: _saveCurrentSearch,
+                            icon: const Icon(
+                              Icons.bookmark_add_outlined,
+                              size: 18,
+                            ),
+                            label: Text('Qidiruvni saqlash'.tr),
+                          ),
+                          TextButton.icon(
+                            onPressed: () {
+                              Navigator.of(context).pop();
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (mounted) _showSavedSearches();
+                              });
+                            },
+                            icon: const Icon(
+                              Icons.bookmarks_outlined,
+                              size: 18,
+                            ),
+                            label: Text('Saqlangan qidiruvlar'.tr),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -1396,13 +1200,13 @@ class _MainContentState extends State<MainContent> {
           funcController.isLoadingDistricts.value = false;
         }
       },
-      validator:
-          (value) => value == null ? 'Iltimos, viloyatni tanlang'.tr : null,
+      validator: (_) => null,
     );
   }
 
   Widget _buildDistrictDropdown() {
-    if (funcController.selectedRegion.value == -1) {
+    if (funcController.selectedRegion.value == null ||
+        funcController.selectedRegion.value == -1) {
       return const SizedBox.shrink();
     }
     return _buildDropdown<int>(
@@ -1569,192 +1373,7 @@ String _groupDigits(int value) {
   return buffer.toString();
 }
 
-/// Eʼlonlar soni — qiymat oʻzgarganda raqam yumshoq sanalib boradi.
-class _AnimatedCount extends StatelessWidget {
-  const _AnimatedCount({required this.value, required this.suffix});
-
-  final int value;
-  final String suffix;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final reduceMotion = MediaQuery.of(context).disableAnimations;
-
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: value.toDouble()),
-      duration:
-          reduceMotion ? Duration.zero : const Duration(milliseconds: 700),
-      curve: Curves.easeOutCubic,
-      builder: (context, current, _) {
-        return Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: _groupDigits(current.round()),
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.4,
-                  // Raqamlar bir xil kenglikda — sanalayotganda matn
-                  // titramaydi.
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              TextSpan(
-                text: '  $suffix',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w500,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
-                ),
-              ),
-            ],
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        );
-      },
-    );
-  }
-}
-
-class _HomeActionTile extends StatelessWidget {
-  const _HomeActionTile({
-    required this.title,
-    required this.subtitle,
-    required this.selected,
-    required this.icon,
-    required this.tint,
-    required this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final bool selected;
-  final IconData icon;
-  final Color tint;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Material(
-      color:
-          selected
-              ? colors.primary.withValues(alpha: .14)
-              : theme.cardTheme.color ?? colors.surfaceContainer,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 110),
-          padding: const EdgeInsets.fromLTRB(8, 10, 8, 9),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color:
-                  selected
-                      ? colors.primary.withValues(alpha: .85)
-                      : colors.onSurface.withValues(alpha: .07),
-              width: selected ? 1.3 : 1,
-            ),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              Container(
-                width: 39,
-                height: 39,
-                decoration: BoxDecoration(
-                  color: tint.withValues(alpha: .12),
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(icon, color: tint, size: 20),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 11.5,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: colors.onSurface.withValues(alpha: .57),
-                  fontSize: 9.5,
-                  height: 1.1,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SearchTypeButton extends StatelessWidget {
-  const _SearchTypeButton({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Expanded(
-      child: Material(
-        color: selected ? colors.primary : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 11),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  icon,
-                  size: 17,
-                  color: selected ? colors.onPrimary : colors.onSurface,
-                ),
-                const SizedBox(width: 7),
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: selected ? colors.onPrimary : colors.onSurface,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
+/// Qidiruv sahifasidagi kasb toifasi tugmasi.
 class _CategoryShortcut extends StatelessWidget {
   const _CategoryShortcut({
     required this.title,

@@ -54,6 +54,7 @@ class ApiController extends GetxController {
   );
 
   final FuncController funcController = Get.find<FuncController>();
+  int _postRequestRevision = 0;
 
   Future<String?> uploadImage(
     Object image,
@@ -198,8 +199,8 @@ class ApiController extends GetxController {
           status == null
               ? 'Internetni tekshiring va Google orqali qayta kirib ko‘ring.'
               : status >= 500
-                  ? 'Kirish serverida vaqtinchalik xatolik bor. Birozdan keyin qayta urinib ko‘ring.'
-                  : 'Google kirishi tasdiqlanmadi. Google hisobingizni tanlab qayta urinib ko‘ring ($status).';
+              ? 'Kirish serverida vaqtinchalik xatolik bor. Birozdan keyin qayta urinib ko‘ring.'
+              : 'Google kirishi tasdiqlanmadi. Google hisobingizni tanlab qayta urinib ko‘ring ($status).';
       ShowToast.show('Xatolik'.tr, message.tr, 3, 1);
       return message;
     }
@@ -404,8 +405,8 @@ class ApiController extends GetxController {
           status == null
               ? 'Internetni tekshiring va kodni qayta yuborib ko‘ring.'
               : status >= 500
-                  ? 'Kirish serverida vaqtinchalik xatolik bor. Birozdan keyin kodni qayta so‘rang.'
-                  : 'Telegramga kod yuborilmadi. Raqamni tekshirib qayta urinib ko‘ring ($status).';
+              ? 'Kirish serverida vaqtinchalik xatolik bor. Birozdan keyin kodni qayta so‘rang.'
+              : 'Telegramga kod yuborilmadi. Raqamni tekshirib qayta urinib ko‘ring ($status).';
       ShowToast.show('Xatolik'.tr, message.tr, 3, 1);
       return false;
     }
@@ -761,6 +762,10 @@ class ApiController extends GetxController {
     String? search,
     String? postType,
   }) async {
+    // Qidiruv tez o‘zgarganda eski tarmoq javobi yangi natijani bosib
+    // ketmasligi kerak. Keyingi sahifa ham aynan shu so‘rovga tegishli.
+    final requestRevision =
+        page == 1 ? ++_postRequestRevision : _postRequestRevision;
     try {
       funcController.isLoading.value = true;
       if (postType == 'SERVICE' && !serviceApiEnabled) {
@@ -776,7 +781,8 @@ class ApiController extends GetxController {
       }
       final selectedDistrictId = funcController.selectedDistrict.value;
       final profileDistrictId =
-          funcController.getToken()?.isNotEmpty == true
+          search?.trim().isNotEmpty != true &&
+                  funcController.getToken()?.isNotEmpty == true
               ? funcController.userMe.value.data?.district?.id
               : null;
       final chosenRegion = funcController.selectedRegion.value;
@@ -828,6 +834,7 @@ class ApiController extends GetxController {
           },
         ),
       );
+      if (requestRevision != _postRequestRevision) return;
       //debugPrint('API javobi posts (page $page): ${response.data}');
       //debugPrint('Status code: ${response.statusCode}');
       if (response.statusCode == 200) {
@@ -849,9 +856,13 @@ class ApiController extends GetxController {
         throw Exception('Postlarni olishda xatolik: ${response.statusCode}');
       }
     } catch (e) {
-      debugPrint('fetchPosts xatolik (page $page): $e');
+      if (requestRevision == _postRequestRevision) {
+        debugPrint('fetchPosts xatolik (page $page): $e');
+      }
     } finally {
-      funcController.isLoading.value = false;
+      if (requestRevision == _postRequestRevision) {
+        funcController.isLoading.value = false;
+      }
     }
   }
 
@@ -980,7 +991,8 @@ class ApiController extends GetxController {
           if (changes['is_open'] is bool)
             post.isOpen = changes['is_open'] as bool;
           if (post.postType != 'SERVICE' &&
-              (changes.containsKey('title') || changes.containsKey('content'))) {
+              (changes.containsKey('title') ||
+                  changes.containsKey('content'))) {
             post.status = 'PENDING';
           }
           funcController.mePosts.refresh();
@@ -1031,7 +1043,10 @@ class ApiController extends GetxController {
     );
     final data = response.data is Map ? response.data['data'] : null;
     if (data is! List) return [];
-    return data.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+    return data
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
   }
 
   Future<void> saveSearch({
@@ -2038,7 +2053,11 @@ class ApiController extends GetxController {
   Future<Map<String, dynamic>> reportPost(int postId, String message) async {
     final response = await _dio.post(
       '$_baseUrl/report',
-      data: {'target_type': 'POST', 'target_id': postId, 'message': message.trim()},
+      data: {
+        'target_type': 'POST',
+        'target_id': postId,
+        'message': message.trim(),
+      },
       options: Options(headers: _serviceAuthHeaders),
     );
     final data = response.data is Map ? response.data['data'] : null;

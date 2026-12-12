@@ -117,9 +117,12 @@ class AppTranslations extends Translations {
       'Xabarlarni yangilash': 'Xabarlarni yangilash',
       'Tasdiqlangan foydalanuvchi': 'Tasdiqlangan foydalanuvchi',
       'Yaqin atrof': 'Yaqin atrof',
-      'Yaqin atrofdagi ishlar uchun joylashuvni yoqing': 'Yaqin atrofdagi ishlar uchun joylashuvni yoqing',
-      'Yaqin atrofdagi e’lonlar uchun joylashuvni yoqing': 'Yaqin atrofdagi e’lonlar uchun joylashuvni yoqing',
-      'Yaqin atrofdagi e’lonlar uchun joylashuvga ruxsat bering': 'Yaqin atrofdagi e’lonlar uchun joylashuvga ruxsat bering',
+      'Yaqin atrofdagi ishlar uchun joylashuvni yoqing':
+          'Yaqin atrofdagi ishlar uchun joylashuvni yoqing',
+      'Yaqin atrofdagi e’lonlar uchun joylashuvni yoqing':
+          'Yaqin atrofdagi e’lonlar uchun joylashuvni yoqing',
+      'Yaqin atrofdagi e’lonlar uchun joylashuvga ruxsat bering':
+          'Yaqin atrofdagi e’lonlar uchun joylashuvga ruxsat bering',
       'Yaqin ishlar yoqilgan': 'Yaqin ishlar yoqilgan',
       'Yaqin ishlarni ko‘rsatish': 'Yaqin ishlarni ko‘rsatish',
       'Saqlanganlar': 'Saqlanganlar',
@@ -374,6 +377,18 @@ class AppTranslations extends Translations {
       'Shahar/Tuman': 'Shahar/Tuman',
       'Katak ko‘rinishi': 'Katak ko‘rinishi',
       'Ro‘yxat ko‘rinishi': 'Ro‘yxat ko‘rinishi',
+      'Ish va xizmatlarni toping': 'Ish va xizmatlarni toping',
+      'E’lon egasi bilan bevosita bog‘laning':
+          'E’lon egasi bilan bevosita bog‘laning',
+      'Kasb yoki xizmatni qidiring': 'Kasb yoki xizmatni qidiring',
+      'Barchasi': 'Barchasi',
+      'Ishlar': 'Ishlar',
+      'Ish e’lonlari': 'Ish e’lonlari',
+      'So‘nggi e’lonlar': 'So‘nggi e’lonlar',
+      'Xizmatlarim': 'Xizmatlarim',
+      'Xizmat, bandlik va buyurtmalar': 'Xizmat, bandlik va buyurtmalar',
+      'Yuborilgan ish murojaatlari': 'Yuborilgan ish murojaatlari',
+      'Tasdiqlangan akkaunt': 'Tasdiqlangan akkaunt',
     },
     'oz': {
       'Kirish': 'Кириш',
@@ -488,9 +503,12 @@ class AppTranslations extends Translations {
       'Xabarlarni yangilash': 'Хабарларни янгилаш',
       'Tasdiqlangan foydalanuvchi': 'Тасдиқланган фойдаланувчи',
       'Yaqin atrof': 'Яқин атроф',
-      'Yaqin atrofdagi ishlar uchun joylashuvni yoqing': 'Яқиндаги ишларни кўриш учун жойлашувни ёқинг',
-      'Yaqin atrofdagi e’lonlar uchun joylashuvni yoqing': 'Яқиндаги эълонларни кўриш учун жойлашувни ёқинг',
-      'Yaqin atrofdagi e’lonlar uchun joylashuvga ruxsat bering': 'Яқиндаги эълонлар учун жойлашувга рухсат беринг',
+      'Yaqin atrofdagi ishlar uchun joylashuvni yoqing':
+          'Яқиндаги ишларни кўриш учун жойлашувни ёқинг',
+      'Yaqin atrofdagi e’lonlar uchun joylashuvni yoqing':
+          'Яқиндаги эълонларни кўриш учун жойлашувни ёқинг',
+      'Yaqin atrofdagi e’lonlar uchun joylashuvga ruxsat bering':
+          'Яқиндаги эълонлар учун жойлашувга рухсат беринг',
       'Yaqin ishlar yoqilgan': 'Яқин ишларни кўрсатиш ёқилган',
       'Yaqin ishlarni ko‘rsatish': 'Яқин ишларни кўрсатиш',
       'Saqlanganlar': 'Сақланганлар',
@@ -743,6 +761,18 @@ class AppTranslations extends Translations {
       'Shahar/Tuman': 'Шаҳар/Туман',
       'Katak ko‘rinishi': 'Катак кўриниши',
       'Ro‘yxat ko‘rinishi': 'Рўйхат кўриниши',
+      'Ish va xizmatlarni toping': 'Иш ва хизматларни топинг',
+      'E’lon egasi bilan bevosita bog‘laning':
+          'Эълон эгаси билан бевосита боғланинг',
+      'Kasb yoki xizmatni qidiring': 'Касб ёки хизматни қидиринг',
+      'Barchasi': 'Барчаси',
+      'Ishlar': 'Ишлар',
+      'Ish e’lonlari': 'Иш эълонлари',
+      'So‘nggi e’lonlar': 'Сўнгги эълонлар',
+      'Xizmatlarim': 'Хизматларим',
+      'Xizmat, bandlik va buyurtmalar': 'Хизмат, бандлик ва буюртмалар',
+      'Yuborilgan ish murojaatlari': 'Юборилган иш мурожаатлари',
+      'Tasdiqlangan akkaunt': 'Тасдиқланган аккаунт',
     },
     'en': {
       'Kirish': 'Login',
@@ -856,9 +886,12 @@ class AppTranslations extends Translations {
       'Xabarlarni yangilash': 'Refresh chats',
       'Tasdiqlangan foydalanuvchi': 'Verified user',
       'Yaqin atrof': 'Nearby',
-      'Yaqin atrofdagi ishlar uchun joylashuvni yoqing': 'Enable location to find nearby jobs',
-      'Yaqin atrofdagi e’lonlar uchun joylashuvni yoqing': 'Enable location to find nearby listings',
-      'Yaqin atrofdagi e’lonlar uchun joylashuvga ruxsat bering': 'Allow location to find nearby listings',
+      'Yaqin atrofdagi ishlar uchun joylashuvni yoqing':
+          'Enable location to find nearby jobs',
+      'Yaqin atrofdagi e’lonlar uchun joylashuvni yoqing':
+          'Enable location to find nearby listings',
+      'Yaqin atrofdagi e’lonlar uchun joylashuvga ruxsat bering':
+          'Allow location to find nearby listings',
       'Yaqin ishlar yoqilgan': 'Nearby jobs enabled',
       'Yaqin ishlarni ko‘rsatish': 'Show nearby jobs',
       'Saqlanganlar': 'Saved',
@@ -1108,6 +1141,18 @@ class AppTranslations extends Translations {
       'Shahar/Tuman': 'City/District',
       'Katak ko‘rinishi': 'Grid view',
       'Ro‘yxat ko‘rinishi': 'List view',
+      'Ish va xizmatlarni toping': 'Find jobs and services',
+      'E’lon egasi bilan bevosita bog‘laning':
+          'Contact the advertiser directly',
+      'Kasb yoki xizmatni qidiring': 'Search jobs or services',
+      'Barchasi': 'All',
+      'Ishlar': 'Jobs',
+      'Ish e’lonlari': 'Job listings',
+      'So‘nggi e’lonlar': 'Latest listings',
+      'Xizmatlarim': 'My services',
+      'Xizmat, bandlik va buyurtmalar': 'Services, availability and orders',
+      'Yuborilgan ish murojaatlari': 'Sent job applications',
+      'Tasdiqlangan akkaunt': 'Verified account',
     },
     'ru': {
       'Kirish': 'Вход',
@@ -1223,9 +1268,12 @@ class AppTranslations extends Translations {
       'Xabarlarni yangilash': 'Обновить чаты',
       'Tasdiqlangan foydalanuvchi': 'Проверенный пользователь',
       'Yaqin atrof': 'Рядом',
-      'Yaqin atrofdagi ishlar uchun joylashuvni yoqing': 'Включите геолокацию, чтобы найти работу рядом',
-      'Yaqin atrofdagi e’lonlar uchun joylashuvni yoqing': 'Включите геолокацию, чтобы найти объявления рядом',
-      'Yaqin atrofdagi e’lonlar uchun joylashuvga ruxsat bering': 'Разрешите геолокацию для поиска объявлений поблизости',
+      'Yaqin atrofdagi ishlar uchun joylashuvni yoqing':
+          'Включите геолокацию, чтобы найти работу рядом',
+      'Yaqin atrofdagi e’lonlar uchun joylashuvni yoqing':
+          'Включите геолокацию, чтобы найти объявления рядом',
+      'Yaqin atrofdagi e’lonlar uchun joylashuvga ruxsat bering':
+          'Разрешите геолокацию для поиска объявлений поблизости',
       'Yaqin ishlar yoqilgan': 'Поиск ближайшей работы включён',
       'Yaqin ishlarni ko‘rsatish': 'Показать работу рядом',
       'Saqlanganlar': 'Сохраненные',
@@ -1478,6 +1526,18 @@ class AppTranslations extends Translations {
       'Shahar/Tuman': 'Город/Район',
       'Katak ko‘rinishi': 'Плиткой',
       'Ro‘yxat ko‘rinishi': 'Списком',
+      'Ish va xizmatlarni toping': 'Найдите работу и услуги',
+      'E’lon egasi bilan bevosita bog‘laning':
+          'Свяжитесь с автором объявления напрямую',
+      'Kasb yoki xizmatni qidiring': 'Поиск работы или услуг',
+      'Barchasi': 'Все',
+      'Ishlar': 'Работа',
+      'Ish e’lonlari': 'Вакансии',
+      'So‘nggi e’lonlar': 'Новые объявления',
+      'Xizmatlarim': 'Мои услуги',
+      'Xizmat, bandlik va buyurtmalar': 'Услуги, занятость и заказы',
+      'Yuborilgan ish murojaatlari': 'Отправленные отклики',
+      'Tasdiqlangan akkaunt': 'Подтверждённый аккаунт',
     },
   };
 }
