@@ -10,9 +10,9 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_animations/flutter_map_animations.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:mask_text_input_formatter/mask_text_input_formatter.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../../core/utils/breakpoints.dart';
 import '../../../common/widgets/app_ui.dart';
+import '../../../common/widgets/map_attribution.dart';
 import '../../../common/widgets/ai_assist_button.dart';
 import '../../../common/widgets/not_logged.dart';
 import '../../../common/widgets/success_notification.dart';
@@ -199,7 +199,8 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     if (_savingDraft || controller.isSubmitting.value) return;
     if (controller.titleController.text.trim().isEmpty &&
         controller.contentController.text.trim().isEmpty &&
-        controller.selectedImage.value == null) return;
+        controller.selectedImage.value == null)
+      return;
     final snapshot = _draftSnapshot;
     if (snapshot == _lastDraftSnapshot) return;
     _savingDraft = true;
@@ -538,8 +539,11 @@ class _AdPostingScreenState extends State<AdPostingScreen>
           ),
           AiAssistButton(
             purpose: _isServiceAd ? 'SERVICE' : 'AD',
-            prompt: () => [controller.titleController.text, controller.contentController.text]
-                .where((part) => part.trim().isNotEmpty).join('. '),
+            prompt:
+                () => [
+                  controller.titleController.text,
+                  controller.contentController.text,
+                ].where((part) => part.trim().isNotEmpty).join('. '),
             onUse: (text) => controller.contentController.text = text,
           ),
           SizedBox(height: AppDimensions.paddingMedium),
@@ -1118,10 +1122,8 @@ class _AdPostingScreenState extends State<AdPostingScreen>
         'Sarlavhani aniqroq yozing (kamida 15 belgi).',
       if (controller.contentController.text.trim().length < 100)
         'Vazifalar, talablar va sharoitlarni batafsil yozing.',
-      if (controller.selectedImage.value == null)
-        'E’longa mos surat qo‘shing.',
-      if (salary.isEmpty && !_isServiceAd)
-        'To‘lov yoki maoshni ko‘rsating.',
+      if (controller.selectedImage.value == null) 'E’longa mos surat qo‘shing.',
+      if (salary.isEmpty && !_isServiceAd) 'To‘lov yoki maoshni ko‘rsating.',
     ];
     return SafeArea(
       child: Column(
@@ -1230,15 +1232,24 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('E’lon sifati', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                        Text(
+                          'E’lon sifati',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                         const SizedBox(height: 6),
-                        Text(qualityTips.isEmpty
-                            ? 'E’lon ma’lumotlari yetarlicha to‘ldirilgan.'
-                            : 'Ko‘proq murojaat olish uchun:'),
-                        ...qualityTips.map((tip) => Padding(
-                          padding: const EdgeInsets.only(top: 5),
-                          child: Text('• $tip'),
-                        )),
+                        Text(
+                          qualityTips.isEmpty
+                              ? 'E’lon ma’lumotlari yetarlicha to‘ldirilgan.'
+                              : 'Ko‘proq murojaat olish uchun:',
+                        ),
+                        ...qualityTips.map(
+                          (tip) => Padding(
+                            padding: const EdgeInsets.only(top: 5),
+                            child: Text('• $tip'),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -1532,18 +1543,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                                   ],
                                 ),
                               ),
-                              SimpleAttributionWidget(
-                                alignment: Alignment.bottomLeft,
-                                source: const Text(
-                                  'OpenStreetMap contributors',
-                                ),
-                                onTap:
-                                    () => launchUrl(
-                                      Uri.parse(
-                                        'https://www.openstreetmap.org/copyright',
-                                      ),
-                                    ),
-                              ),
+                              const AppMapAttribution(),
                             ],
                           ),
                         ),

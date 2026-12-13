@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 import '../../../core/utils/breakpoints.dart';
 import '../../../common/widgets/app_ui.dart';
+import '../../../common/widgets/map_attribution.dart';
 import '../../../config/theme/app_colors.dart';
 import '../../../config/theme/app_dimensions.dart';
 import '../../../config/theme/app_theme.dart';
@@ -1177,17 +1178,7 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                                             ],
                                           ),
                                         ),
-                                        SimpleAttributionWidget(
-                                          source: const Text(
-                                            'OpenStreetMap contributors',
-                                          ),
-                                          onTap:
-                                              () => launchUrl(
-                                                Uri.parse(
-                                                  'https://www.openstreetmap.org/copyright',
-                                                ),
-                                              ),
-                                        ),
+                                        const AppMapAttribution(),
                                       ],
                                     ),
                                   ),

@@ -2,6 +2,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../common/widgets/app_ui.dart';
 import '../../../config/theme/app_theme.dart';
 import '../../../controllers/api_controller.dart';
@@ -193,6 +195,26 @@ class MyProfileScreenState extends State<MyProfileScreen> {
             ),
           ),
           const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _socialLink(
+                  icon: LucideIcons.send,
+                  label: 'Telegram'.tr,
+                  url: 'https://t.me/ishtopchi',
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _socialLink(
+                  icon: FontAwesomeIcons.instagram.data,
+                  label: 'Instagram'.tr,
+                  url: 'https://instagram.com/ishtopchi',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
         ],
       );
 
@@ -214,6 +236,35 @@ class MyProfileScreenState extends State<MyProfileScreen> {
         child: content,
       );
     });
+  }
+
+  Widget _socialLink({
+    required IconData icon,
+    required String label,
+    required String url,
+  }) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.cardTheme.color ?? theme.colorScheme.surfaceContainer,
+      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+        onTap:
+            () =>
+                launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 20, color: theme.colorScheme.primary),
+              const SizedBox(width: 8),
+              Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   /// Surat, ism va kirish usuli.

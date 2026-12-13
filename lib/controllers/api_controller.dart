@@ -63,19 +63,26 @@ class ApiController extends GetxController {
     );
     final payload = response.data;
     return Map<String, dynamic>.from(
-      payload is Map && payload['data'] is Map ? payload['data'] : payload as Map,
+      payload is Map && payload['data'] is Map
+          ? payload['data']
+          : payload as Map,
     );
   }
 
-  Future<String> askAi({required String purpose, required String prompt}) async {
+  Future<String> askAi({
+    required String purpose,
+    required String prompt,
+  }) async {
     final response = await _dio.post(
       '$_baseUrl/ai/assist',
       data: {'purpose': purpose, 'prompt': prompt.trim()},
       options: Options(headers: _serviceAuthHeaders),
     );
     final payload = response.data;
-    final data = payload is Map && payload['data'] is Map ? payload['data'] : payload;
-    if (data is Map && data['answer'] is String) return data['answer'] as String;
+    final data =
+        payload is Map && payload['data'] is Map ? payload['data'] : payload;
+    if (data is Map && data['answer'] is String)
+      return data['answer'] as String;
     throw const FormatException('AI javobi topilmadi');
   }
 
@@ -779,6 +786,92 @@ class ApiController extends GetxController {
   }
 
   // Posts
+  Map<String, dynamic> _postQueryParameters({
+    required int page,
+    required int limit,
+    String? search,
+    String? postType,
+  }) {
+    final selectedDistrictId = funcController.selectedDistrict.value;
+    final profileDistrictId =
+        search?.trim().isNotEmpty != true &&
+                funcController.getToken()?.isNotEmpty == true
+            ? funcController.userMe.value.data?.district?.id
+            : null;
+    final chosenRegion = funcController.selectedRegion.value;
+    final districtId =
+        chosenRegion == null
+            ? (selectedDistrictId ?? profileDistrictId)
+            : selectedDistrictId;
+    final query = <String, dynamic>{'page': page, 'limit': limit};
+    if (postType != null) query['post_type'] = postType;
+    if (districtId != null) {
+      query['district_id'] = districtId;
+    } else if (chosenRegion != null && chosenRegion > 0) {
+      query['region_id'] = chosenRegion;
+    }
+    if (postType == 'SERVICE') {
+      query['service_availability'] = 'AVAILABLE';
+      if (funcController.serviceExperienceMin.value > 0) {
+        query['service_experience_min'] =
+            funcController.serviceExperienceMin.value;
+      }
+      query['service_sort'] = funcController.serviceSort.value;
+    }
+    final categoryId = funcController.selectedCategory.value;
+    if (categoryId != null) query['category_id'] = categoryId;
+    if (funcController.jobType.value != null) {
+      query['job_type'] = funcController.jobType.value;
+    }
+    if (funcController.employmentType.value != null) {
+      query['employment_type'] = funcController.employmentType.value;
+    }
+    if (funcController.minPrice.value != null) {
+      query['salary_from'] = funcController.minPrice.value;
+    }
+    if (funcController.maxPrice.value != null) {
+      query['salary_to'] = funcController.maxPrice.value;
+    }
+    if (search?.trim().isNotEmpty == true) query['search'] = search!.trim();
+    return query;
+  }
+
+  /// Xarita lentadagi ayni filtrlar bilan e'lonlarni alohida yuklaydi.
+  /// Lentani va uning sahifalash holatini o'zgartirmaydi.
+  Future<List<Data>> fetchMapPosts({String? search, String? postType}) async {
+    if (postType == 'SERVICE' && !serviceApiEnabled) return [];
+    const pageSize = 100;
+    const maxPages = 5;
+    final posts = <Data>[];
+    for (var page = 1; page <= maxPages; page++) {
+      final response = await _dio.get(
+        '${postType == 'SERVICE' ? _serviceBaseUrl : _baseUrl}/posts',
+        queryParameters: _postQueryParameters(
+          page: page,
+          limit: pageSize,
+          search: search,
+          postType: postType,
+        ),
+        options: Options(
+          headers: {
+            'accept': '*/*',
+            'Authorization': 'Bearer ${funcController.globalToken.value}',
+          },
+        ),
+      );
+      final body = response.data;
+      final items = body is Map ? body['data'] : null;
+      if (items is! List) throw const FormatException('E’lonlar topilmadi');
+      posts.addAll(
+        items.map(
+          (item) => Data.fromJson(Map<String, dynamic>.from(item as Map)),
+        ),
+      );
+      if (items.length < pageSize) break;
+    }
+    return posts;
+  }
+
   Future<void> fetchPosts({
     int page = 1,
     int limit = 10,
@@ -802,51 +895,12 @@ class ApiController extends GetxController {
       if (page == 1) {
         funcController.hasMore.value = true;
       }
-      final selectedDistrictId = funcController.selectedDistrict.value;
-      final profileDistrictId =
-          search?.trim().isNotEmpty != true &&
-                  funcController.getToken()?.isNotEmpty == true
-              ? funcController.userMe.value.data?.district?.id
-              : null;
-      final chosenRegion = funcController.selectedRegion.value;
-      final districtId =
-          chosenRegion == null
-              ? (selectedDistrictId ?? profileDistrictId)
-              : selectedDistrictId;
-      final queryParameters = <String, dynamic>{'page': page, 'limit': limit};
-      if (postType != null) queryParameters['post_type'] = postType;
-      if (districtId != null) {
-        queryParameters['district_id'] = districtId;
-      } else if (chosenRegion != null && chosenRegion > 0) {
-        queryParameters['region_id'] = chosenRegion;
-      }
-      if (postType == 'SERVICE') {
-        queryParameters['service_availability'] = 'AVAILABLE';
-        if (funcController.serviceExperienceMin.value > 0) {
-          queryParameters['service_experience_min'] =
-              funcController.serviceExperienceMin.value;
-        }
-        queryParameters['service_sort'] = funcController.serviceSort.value;
-      }
-      final categoryId = funcController.selectedCategory.value;
-      if (categoryId != null) queryParameters['category_id'] = categoryId;
-      if (funcController.jobType.value != null) {
-        queryParameters['job_type'] = funcController.jobType.value;
-      }
-      if (funcController.employmentType.value != null) {
-        queryParameters['employment_type'] =
-            funcController.employmentType.value;
-      }
-      if (funcController.minPrice.value != null) {
-        queryParameters['salary_from'] = funcController.minPrice.value;
-      }
-      if (funcController.maxPrice.value != null) {
-        queryParameters['salary_to'] = funcController.maxPrice.value;
-      }
-
-      if (search != null && search.isNotEmpty) {
-        queryParameters['search'] = search;
-      }
+      final queryParameters = _postQueryParameters(
+        page: page,
+        limit: limit,
+        search: search,
+        postType: postType,
+      );
       final response = await _dio.get(
         '${postType == 'SERVICE' ? _serviceBaseUrl : _baseUrl}/posts',
         queryParameters: queryParameters,

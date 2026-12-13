@@ -4,6 +4,7 @@ import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:ishtopchi/modules/main/views/skeleton_post_card.dart';
+import 'package:ishtopchi/modules/main/views/map_posts_screen.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pull_to_refresh_flutter3/pull_to_refresh_flutter3.dart';
 
@@ -298,6 +299,10 @@ class _MainContentState extends State<MainContent> {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
             child: Obx(() => _buildHomeActions(context)),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: _buildMapShortcut(context),
+          ),
         ],
         if (widget.focusSearch) ...[
           Padding(
@@ -307,7 +312,8 @@ class _MainContentState extends State<MainContent> {
               prompt: () => _searchController.text,
               onUse: (text) {
                 final query = text.trim().split('\n').first;
-                _searchController.text = query.length > 120 ? query.substring(0, 120) : query;
+                _searchController.text =
+                    query.length > 120 ? query.substring(0, 120) : query;
                 _onSearchChanged(_searchController.text);
               },
             ),
@@ -429,6 +435,43 @@ class _MainContentState extends State<MainContent> {
             },
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildMapShortcut(BuildContext context) {
+    return Material(
+      color: const Color(0xFF0A2A66),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap:
+            () => Get.to(
+              () => MapPostsScreen(
+                search: funcController.searchQuery.value,
+                postType: _searchPostType,
+              ),
+            ),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 17, vertical: 15),
+          child: Row(
+            children: [
+              Icon(LucideIcons.map, color: Colors.white, size: 23),
+              SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Xaritada ko‘rish',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Icon(LucideIcons.arrowRight, color: Colors.white, size: 20),
+            ],
+          ),
+        ),
       ),
     );
   }
