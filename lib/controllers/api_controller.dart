@@ -56,6 +56,29 @@ class ApiController extends GetxController {
   final FuncController funcController = Get.find<FuncController>();
   int _postRequestRevision = 0;
 
+  Future<Map<String, dynamic>> fetchAiStatus() async {
+    final response = await _dio.get(
+      '$_baseUrl/ai/status',
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    final payload = response.data;
+    return Map<String, dynamic>.from(
+      payload is Map && payload['data'] is Map ? payload['data'] : payload as Map,
+    );
+  }
+
+  Future<String> askAi({required String purpose, required String prompt}) async {
+    final response = await _dio.post(
+      '$_baseUrl/ai/assist',
+      data: {'purpose': purpose, 'prompt': prompt.trim()},
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    final payload = response.data;
+    final data = payload is Map && payload['data'] is Map ? payload['data'] : payload;
+    if (data is Map && data['answer'] is String) return data['answer'] as String;
+    throw const FormatException('AI javobi topilmadi');
+  }
+
   Future<String?> uploadImage(
     Object image,
     String? token, {

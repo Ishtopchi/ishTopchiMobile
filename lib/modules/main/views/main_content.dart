@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pull_to_refresh_flutter3/pull_to_refresh_flutter3.dart';
 
 import '../../../common/widgets/app_ui.dart';
+import '../../../common/widgets/ai_assist_button.dart';
 import '../../../common/widgets/post_card.dart';
 import '../../../common/widgets/refresh_component.dart';
 import '../../../config/theme/app_dimensions.dart';
@@ -299,6 +300,18 @@ class _MainContentState extends State<MainContent> {
           ),
         ],
         if (widget.focusSearch) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+            child: AiAssistButton(
+              purpose: 'SEARCH',
+              prompt: () => _searchController.text,
+              onUse: (text) {
+                final query = text.trim().split('\n').first;
+                _searchController.text = query.length > 120 ? query.substring(0, 120) : query;
+                _onSearchChanged(_searchController.text);
+              },
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Obx(() => _buildQuickCategories(context)),

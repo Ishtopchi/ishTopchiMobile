@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../common/widgets/app_ui.dart';
+import '../../../common/widgets/ai_assist_button.dart';
 import '../../../config/theme/app_theme.dart';
 import '../../../core/models/resumes_model.dart';
 import '../controllers/create_resume_controller.dart';
@@ -137,6 +138,15 @@ class _CreateResumeScreenState extends State<CreateResumeScreen>
                 onChanged:
                     (value) => controller.contentController.value = value,
               ),
+            ),
+            AiAssistButton(
+              purpose: 'RESUME',
+              prompt: () => [titleController.text, contentController.text]
+                  .where((part) => part.trim().isNotEmpty).join('. '),
+              onUse: (text) {
+                contentController.text = text;
+                controller.contentController.value = text;
+              },
             ),
             const SizedBox(height: 18),
             AppSectionLabel(text: 'Fayl'.tr),

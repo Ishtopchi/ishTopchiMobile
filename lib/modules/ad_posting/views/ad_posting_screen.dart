@@ -13,6 +13,7 @@ import 'package:mask_text_input_formatter/mask_text_input_formatter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/utils/breakpoints.dart';
 import '../../../common/widgets/app_ui.dart';
+import '../../../common/widgets/ai_assist_button.dart';
 import '../../../common/widgets/not_logged.dart';
 import '../../../common/widgets/success_notification.dart';
 import '../../../config/theme/app_colors.dart';
@@ -534,6 +535,12 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                         ? 'Tavsif kiritilishi shart'.tr
                         : null,
             fieldKey: _contentFieldKey,
+          ),
+          AiAssistButton(
+            purpose: _isServiceAd ? 'SERVICE' : 'AD',
+            prompt: () => [controller.titleController.text, controller.contentController.text]
+                .where((part) => part.trim().isNotEmpty).join('. '),
+            onUse: (text) => controller.contentController.text = text,
           ),
           SizedBox(height: AppDimensions.paddingMedium),
           Row(
