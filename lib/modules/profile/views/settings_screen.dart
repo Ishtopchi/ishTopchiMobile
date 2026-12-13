@@ -187,14 +187,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             );
           }),
-          Obx(() => profileController.hasToken.value
-              ? AppTile(
-                  icon: LucideIcons.smartphone,
-                  title: 'Seanslar',
-                  subtitle: 'Ulangan qurilmalarni ko‘rish',
-                  onTap: profileController.onDevicesTap,
-                )
-              : const SizedBox.shrink()),
         ],
       ),
     );
