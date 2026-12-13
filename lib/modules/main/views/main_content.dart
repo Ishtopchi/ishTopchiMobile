@@ -288,20 +288,16 @@ class _MainContentState extends State<MainContent> {
           )
         else ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: _buildHomeHero(context),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: _buildMapShortcut(context),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: AppReveal(child: _buildSearchRow(context)),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-            child: Obx(() => _buildHomeActions(context)),
-          ),
-          Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: _buildMapShortcut(context),
+            child: Obx(() => _buildHomeCategoryTiles(context)),
           ),
         ],
         if (widget.focusSearch) ...[
@@ -337,105 +333,30 @@ class _MainContentState extends State<MainContent> {
     );
   }
 
-  Widget _buildHomeHero(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Column(
+  Widget _buildHomeCategoryTiles(BuildContext context) {
+    final selected = funcController.mainFeedFilter.value;
+    const categories = <(String, String, IconData, Color)>[
+      ('FULL_TIME', 'Doimiy ish', LucideIcons.briefcaseBusiness, Color(0xFF284D88)),
+      ('SERVICE', 'Xizmatlar', LucideIcons.wrench, Color(0xFF188E83)),
+      ('DAILY', 'Kunlik ish', LucideIcons.calendarDays, Color(0xFFD49326)),
+      ('REMOTE', 'Masofaviy ish', LucideIcons.laptop, Color(0xFF7454B0)),
+    ];
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Ish va xizmatlarni toping'.tr,
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w800,
-            letterSpacing: -.5,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'E’lon egasi bilan bevosita bog‘laning'.tr,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: colors.onSurface.withValues(alpha: .65),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _homeModeButton(
-    BuildContext context, {
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    final colors = Theme.of(context).colorScheme;
-    return Expanded(
-      child: Material(
-        color: selected ? colors.primary : Colors.transparent,
-        borderRadius: BorderRadius.circular(13),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(13),
-          child: SizedBox(
-            height: 43,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(
-                  child: Text(
-                    label.tr,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: selected ? colors.onPrimary : colors.onSurface,
-                    ),
-                  ),
-                ),
-              ],
+        for (var i = 0; i < categories.length; i++) ...[
+          if (i > 0) const SizedBox(width: 7),
+          Expanded(
+            child: _HomeTypeCard(
+              label: categories[i].$2,
+              icon: categories[i].$3,
+              accent: categories[i].$4,
+              selected: selected == categories[i].$1,
+              onTap: () => _selectMainFeedFilter(categories[i].$1),
             ),
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHomeActions(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final selected = funcController.mainFeedFilter.value;
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(17),
-      ),
-      child: Row(
-        children: [
-          _homeModeButton(
-            context,
-            label: 'Barchasi',
-            selected: selected == 'ALL',
-            onTap: () {
-              if (selected != 'ALL') _selectMainFeedFilter('ALL');
-            },
-          ),
-          _homeModeButton(
-            context,
-            label: 'Ishlar',
-            selected: selected == 'JOB',
-            onTap: () {
-              if (selected != 'JOB') _selectMainFeedFilter('JOB');
-            },
-          ),
-          _homeModeButton(
-            context,
-            label: 'Xizmatlar',
-            selected: selected == 'SERVICE',
-            onTap: () {
-              if (selected != 'SERVICE') _selectMainFeedFilter('SERVICE');
-            },
-          ),
         ],
-      ),
+      ],
     );
   }
 
@@ -460,7 +381,7 @@ class _MainContentState extends State<MainContent> {
               SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'Xaritada ko‘rish',
+                  'Xaritadan qidirish',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 16,
@@ -512,6 +433,18 @@ class _MainContentState extends State<MainContent> {
             ],
           ),
         ),
+        Obx(() => funcController.mainFeedFilter.value == 'ALL'
+            ? const SizedBox.shrink()
+            : IconButton(
+                tooltip: 'Barcha e’lonlar',
+                onPressed: () => _selectMainFeedFilter('ALL'),
+                icon: const Icon(LucideIcons.rotateCcw, size: 18),
+              )),
+        const SizedBox(width: 5),
+        Obx(() => _ViewToggle(
+              isGrid: funcController.isGridView.value,
+              onChanged: (grid) => funcController.isGridView.value = grid,
+            )),
       ],
     );
   }
@@ -1478,6 +1411,80 @@ class _CategoryShortcut extends StatelessWidget {
                     height: 1.1,
                     color: colors.onSurface,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeTypeCard extends StatelessWidget {
+  const _HomeTypeCard({
+    required this.label,
+    required this.icon,
+    required this.accent,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final Color accent;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(15),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(15),
+          child: Container(
+            height: 104,
+            padding: const EdgeInsets.fromLTRB(4, 10, 4, 7),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(
+                color: selected ? accent : colors.outlineVariant,
+                width: selected ? 1.6 : 1,
+              ),
+            ),
+            child: Column(
+              children: [
+                Container(
+                  width: 39,
+                  height: 39,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: .12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, size: 22, color: accent),
+                ),
+                const SizedBox(height: 7),
+                Expanded(
+                  child: Center(
+                    child: Text(
+                      label.tr,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.1,
+                        fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                        color: colors.onSurface,
+                      ),
+                    ),
                   ),
                 ),
               ],

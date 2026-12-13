@@ -58,9 +58,8 @@ class FuncController extends GetxController {
   final RxString mainFeedFilter = 'ALL'.obs;
   final RxnString employmentType = RxnString(); // null boshlang‘ich qiymat
   final RxnString sortPrice = RxnString(); // null boshlang‘ich qiymat
-  // Standart koʻrinish — roʻyxat. Katak koʻrinishi yuqoridagi
-  // almashtirgich orqali yoqiladi; tanlov avvalgidek sessiya ichida
-  // saqlanadi.
+  // Standart koʻrinish — roʻyxat. Foydalanuvchi tanlovi qayta kirganda
+  // ham saqlanadi.
   final RxBool isGridView = false.obs;
   final RxBool isLoadingDistricts = false.obs;
 
@@ -78,6 +77,7 @@ class FuncController extends GetxController {
     _restoreSavedFeedFilters();
     _filterWorkers.addAll([
       ever<String>(mainFeedFilter, (value) => storage.write('feed_filter', value)),
+      ever<bool>(isGridView, (value) => storage.write('feed_grid_view', value)),
       ever<int?>(selectedRegion, (value) => _storeNullable('feed_region', value)),
       ever<int?>(selectedDistrict, (value) => _storeNullable('feed_district', value)),
       ever<int?>(selectedCategory, (value) => _storeNullable('feed_category', value)),
@@ -89,6 +89,8 @@ class FuncController extends GetxController {
 
   void _restoreSavedFeedFilters() {
     final feedFilter = storage.read('feed_filter');
+    final gridView = storage.read('feed_grid_view');
+    if (gridView is bool) isGridView.value = gridView;
     if (feedFilter is String &&
         const {'ALL', 'FULL_TIME', 'SERVICE', 'DAILY', 'REMOTE'}.contains(feedFilter)) {
       mainFeedFilter.value = feedFilter;

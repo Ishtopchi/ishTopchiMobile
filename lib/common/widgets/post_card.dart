@@ -32,7 +32,7 @@ class PostCard extends StatelessWidget {
   static const double _mediaAspectRatio = 16 / 10;
 
   /// Roʻyxat koʻrinishidagi kvadrat suratning oʻlchami.
-  static const double _thumbSize = 76;
+  static const double _thumbSize = 88;
 
   // Kartadagi qatʼiy oʻlchamlar. Ular kartani chizishda ham, katak
   // balandligini hisoblashda ham ishlatiladi — ikkisi ajralib qolmasin.
@@ -329,19 +329,10 @@ class PostCard extends StatelessWidget {
   /// Roʻyxatdagi kvadrat surat. Surat boʻlmasa — brend rangida portfel.
   Widget _buildThumbnail(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    // Surat ekranda 76 dp; toʻliq oʻlchamda dekodlash ortiqcha xotira.
+    // Surat kartada aniq ko‘rinadi; toʻliq oʻlchamda dekodlash ortiqcha xotira.
     final dpr = MediaQuery.devicePixelRatioOf(context);
 
-    Widget placeholder() => ColoredBox(
-      color: colors.primary.withValues(alpha: 0.08),
-      child: Center(
-        child: Icon(
-          LucideIcons.briefcaseBusiness,
-          size: 26,
-          color: colors.primary.withValues(alpha: 0.7),
-        ),
-      ),
-    );
+    Widget placeholder() => _imageFallback(context);
 
     final url = post.pictureUrl as String?;
 
@@ -606,15 +597,7 @@ class PostCard extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final placeholderColor = colors.onSurface.withValues(alpha: 0.06);
 
-    Widget fallback() => Container(
-      color: placeholderColor,
-      alignment: Alignment.center,
-      child: Icon(
-        LucideIcons.imageOff,
-        size: 28,
-        color: colors.onSurface.withValues(alpha: 0.3),
-      ),
-    );
+    Widget fallback() => _imageFallback(context);
 
     final url = post.pictureUrl;
     if (url == null || (url as String).isEmpty) return fallback();
@@ -637,6 +620,38 @@ class PostCard extends StatelessWidget {
           errorWidget: (context, _, _) => fallback(),
         );
       },
+    );
+  }
+
+  Widget _imageFallback(BuildContext context) {
+    final accent = post.postType == 'SERVICE'
+        ? const Color(0xFF188E83)
+        : Theme.of(context).colorScheme.primary;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [accent.withValues(alpha: .15), accent.withValues(alpha: .05)],
+        ),
+      ),
+      child: Center(
+        child: Container(
+          width: 48,
+          height: 48,
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: .75),
+            borderRadius: BorderRadius.circular(15),
+          ),
+          child: Icon(
+            post.postType == 'SERVICE'
+                ? LucideIcons.wrench
+                : LucideIcons.briefcaseBusiness,
+            color: accent,
+            size: 25,
+          ),
+        ),
+      ),
     );
   }
 
