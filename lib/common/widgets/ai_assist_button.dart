@@ -21,23 +21,27 @@ class AiAssistButton extends StatefulWidget {
 }
 
 class _AiAssistButtonState extends State<AiAssistButton> {
-  late final Future<bool> _available = _check();
+  late final Future<Map<String, dynamic>?> _status = _check();
 
-  Future<bool> _check() async {
+  Future<Map<String, dynamic>?> _check() async {
     try {
       final status = await Get.find<ApiController>().fetchAiStatus();
-      return status['enabled'] == true &&
-          (status['remaining_today'] as num? ?? 0) > 0;
+      return status;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<bool>(
-    future: _available,
+  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>?>(
+    future: _status,
     builder: (context, snapshot) {
-      if (snapshot.data != true) return const SizedBox.shrink();
+      final status = snapshot.data;
+      if (status == null ||
+          status['enabled'] != true ||
+          (status['remaining_today'] as num? ?? 0) <= 0) {
+        return const SizedBox.shrink();
+      }
       return Align(
         alignment: Alignment.centerRight,
         child: TextButton.icon(
@@ -50,6 +54,7 @@ class _AiAssistButtonState extends State<AiAssistButton> {
                   (context) => _AiAssistDialog(
                     purpose: widget.purpose,
                     initialPrompt: widget.prompt(),
+                    provider: status['provider'] as String? ?? 'openai',
                   ),
             );
             if (result != null && mounted) widget.onUse(result);
@@ -61,10 +66,15 @@ class _AiAssistButtonState extends State<AiAssistButton> {
 }
 
 class _AiAssistDialog extends StatefulWidget {
-  const _AiAssistDialog({required this.purpose, required this.initialPrompt});
+  const _AiAssistDialog({
+    required this.purpose,
+    required this.initialPrompt,
+    required this.provider,
+  });
 
   final String purpose;
   final String initialPrompt;
+  final String provider;
 
   @override
   State<_AiAssistDialog> createState() => _AiAssistDialogState();
@@ -80,6 +90,7 @@ class _AiAssistDialogState extends State<_AiAssistDialog> {
   String? _answer;
   String? _error;
   bool _loading = false;
+  bool _consent = false;
 
   @override
   void dispose() {
@@ -88,7 +99,11 @@ class _AiAssistDialogState extends State<_AiAssistDialog> {
   }
 
   Future<void> _generate() async {
-    if (_loading || _prompt.text.trim().length < 3) return;
+    if (_loading ||
+        _prompt.text.trim().length < 3 ||
+        (widget.provider == 'gemini' && !_consent)) {
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -101,10 +116,11 @@ class _AiAssistDialogState extends State<_AiAssistDialog> {
       );
       if (mounted) setState(() => _answer = answer);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => _error = 'AI hozir javob bera olmadi. Keyinroq urinib ko‘ring.',
         );
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -130,6 +146,18 @@ class _AiAssistDialogState extends State<_AiAssistDialog> {
                 hintText: 'Masalan: tikuvchi kerak, ish vaqti 9:00–18:00',
               ),
             ),
+            if (widget.provider == 'gemini')
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _consent,
+                onChanged: (value) => setState(() => _consent = value ?? false),
+                title: const Text('Matnni AIga yuborishga roziman'),
+                subtitle: const Text(
+                  'Matn Google Gemini’ga yuboriladi. Bepul rejimda Google undan '
+                  'xizmatini yaxshilash uchun foydalanishi mumkin. Telefon, '
+                  'hujjat raqami va boshqa maxfiy ma’lumotlarni kiritmang.',
+                ),
+              ),
             if (_error != null)
               Text(
                 _error!,
@@ -154,7 +182,10 @@ class _AiAssistDialogState extends State<_AiAssistDialog> {
         child: const Text('Yopish'),
       ),
       FilledButton.icon(
-        onPressed: _loading ? null : _generate,
+        onPressed:
+            _loading || (widget.provider == 'gemini' && !_consent)
+                ? null
+                : _generate,
         icon:
             _loading
                 ? const SizedBox.square(
