@@ -9,7 +9,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:pull_to_refresh_flutter3/pull_to_refresh_flutter3.dart';
 
 import '../../../common/widgets/app_ui.dart';
-import '../../../common/widgets/ai_assist_button.dart';
 import '../../../common/widgets/post_card.dart';
 import '../../../common/widgets/refresh_component.dart';
 import '../../../config/theme/app_dimensions.dart';
@@ -302,19 +301,6 @@ class _MainContentState extends State<MainContent> {
         ],
         if (widget.focusSearch) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-            child: AiAssistButton(
-              purpose: 'SEARCH',
-              prompt: () => _searchController.text,
-              onUse: (text) {
-                final query = text.trim().split('\n').first;
-                _searchController.text =
-                    query.length > 120 ? query.substring(0, 120) : query;
-                _onSearchChanged(_searchController.text);
-              },
-            ),
-          ),
-          Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Obx(() => _buildQuickCategories(context)),
           ),
@@ -335,11 +321,11 @@ class _MainContentState extends State<MainContent> {
 
   Widget _buildHomeCategoryTiles(BuildContext context) {
     final selected = funcController.mainFeedFilter.value;
-    const categories = <(String, String, IconData, Color)>[
-      ('FULL_TIME', 'Doimiy ish', LucideIcons.briefcaseBusiness, Color(0xFF284D88)),
-      ('SERVICE', 'Xizmatlar', LucideIcons.wrench, Color(0xFF188E83)),
-      ('DAILY', 'Kunlik ish', LucideIcons.calendarDays, Color(0xFFD49326)),
-      ('REMOTE', 'Masofaviy ish', LucideIcons.laptop, Color(0xFF7454B0)),
+    const categories = <(String, String, String, IconData, Color)>[
+      ('FULL_TIME', 'Doimiy ish', 'Doimiy ish o‘rinlari', LucideIcons.briefcaseBusiness, Color(0xFF284D88)),
+      ('SERVICE', 'Xizmatlar', 'Ustalar va xizmatlar', LucideIcons.wrench, Color(0xFF188E83)),
+      ('DAILY', 'Kunlik ishlar', 'Qisqa muddatli ish', LucideIcons.calendarDays, Color(0xFFD49326)),
+      ('REMOTE', 'Masofaviy ish', 'Frilanserlik ishlar', LucideIcons.laptop, Color(0xFF7454B0)),
     ];
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -349,8 +335,9 @@ class _MainContentState extends State<MainContent> {
           Expanded(
             child: _HomeTypeCard(
               label: categories[i].$2,
-              icon: categories[i].$3,
-              accent: categories[i].$4,
+              subtitle: categories[i].$3,
+              icon: categories[i].$4,
+              accent: categories[i].$5,
               selected: selected == categories[i].$1,
               onTap: () => _selectMainFeedFilter(categories[i].$1),
             ),
@@ -608,134 +595,6 @@ class _MainContentState extends State<MainContent> {
       postType: _searchPostType,
     );
     refreshController.refreshCompleted();
-  }
-
-  Future<void> _saveCurrentSearch() async {
-    if (funcController.getToken()?.isNotEmpty != true) {
-      Get.snackbar('Kirish kerak', 'Qidiruvni saqlash uchun akkauntga kiring');
-      return;
-    }
-    try {
-      await apiController.saveSearch(
-        query: _searchController.text,
-        postType: _searchPostType,
-        regionId: funcController.selectedRegion.value,
-        districtId: funcController.selectedDistrict.value,
-      );
-      Get.snackbar('Saqlandi', 'Mos yangi e’lonlar haqida xabar olasiz');
-    } catch (_) {
-      Get.snackbar(
-        'Saqlanmadi',
-        'Bu qidiruv oldin saqlangan yoki tarmoqda xato bor',
-      );
-    }
-  }
-
-  Future<void> _showSavedSearches() async {
-    if (funcController.getToken()?.isNotEmpty != true) {
-      Get.snackbar(
-        'Kirish kerak',
-        'Saqlangan qidiruvlar uchun akkauntga kiring',
-      );
-      return;
-    }
-    List<Map<String, dynamic>> searches;
-    try {
-      searches = await apiController.fetchSavedSearches();
-    } catch (_) {
-      Get.snackbar('Xatolik', 'Saqlangan qidiruvlarni yuklab bo‘lmadi');
-      return;
-    }
-    if (!mounted) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder:
-          (sheetContext) => StatefulBuilder(
-            builder:
-                (sheetContext, sheetSetState) => SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Saqlangan qidiruvlar',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 12),
-                        if (searches.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 24),
-                            child: Text('Hozircha saqlangan qidiruv yo‘q'),
-                          ),
-                        ...searches.map(
-                          (search) => ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(
-                              Icons.notifications_active_outlined,
-                            ),
-                            title: Text(
-                              (search['query']?.toString().isNotEmpty == true)
-                                  ? search['query'].toString()
-                                  : 'Barcha e’lonlar',
-                            ),
-                            subtitle: Text(
-                              search['post_type'] == 'SERVICE'
-                                  ? 'Xizmatlar'
-                                  : search['post_type'] == 'JOB'
-                                  ? 'Ish e’lonlari'
-                                  : 'Barcha e’lonlar',
-                            ),
-                            trailing: IconButton(
-                              tooltip: 'O‘chirish',
-                              icon: const Icon(Icons.delete_outline),
-                              onPressed: () async {
-                                try {
-                                  await apiController.deleteSavedSearch(
-                                    search['id'] as int,
-                                  );
-                                  sheetSetState(() => searches.remove(search));
-                                } catch (_) {
-                                  Get.snackbar(
-                                    'Xatolik',
-                                    'Qidiruvni o‘chirib bo‘lmadi',
-                                  );
-                                }
-                              },
-                            ),
-                            onTap: () async {
-                              Navigator.of(sheetContext).pop();
-                              final regionId = search['region_id'] as int?;
-                              final districtId = search['district_id'] as int?;
-                              funcController.selectedRegion.value =
-                                  regionId ?? -1;
-                              funcController.selectedDistrict.value =
-                                  districtId;
-                              if (regionId != null) {
-                                final districts = await apiController
-                                    .fetchDistricts(regionId);
-                                funcController.districts.assignAll(districts);
-                              }
-                              final service = search['post_type'] == 'SERVICE';
-                              funcController.mainFeedFilter.value =
-                                  service ? 'SERVICE' : 'ALL';
-                              funcController.serviceSearchMode.value = service;
-                              setState(() => _serviceSearchSelected = service);
-                              final query = search['query']?.toString() ?? '';
-                              _searchController.text = query;
-                              funcController.searchQuery.value = query;
-                              await _loadSearchResults(query);
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-          ),
-    );
   }
 
   /// Faol filtrlar soni — filtr tugmasidagi belgi uchun.
@@ -1067,33 +926,6 @@ class _MainContentState extends State<MainContent> {
                           ],
                         ),
                       ],
-                      const SizedBox(height: 18),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          TextButton.icon(
-                            onPressed: _saveCurrentSearch,
-                            icon: const Icon(
-                              Icons.bookmark_add_outlined,
-                              size: 18,
-                            ),
-                            label: Text('Qidiruvni saqlash'.tr),
-                          ),
-                          TextButton.icon(
-                            onPressed: () {
-                              Navigator.of(context).pop();
-                              WidgetsBinding.instance.addPostFrameCallback((_) {
-                                if (mounted) _showSavedSearches();
-                              });
-                            },
-                            icon: const Icon(
-                              Icons.bookmarks_outlined,
-                              size: 18,
-                            ),
-                            label: Text('Saqlangan qidiruvlar'.tr),
-                          ),
-                        ],
-                      ),
                     ],
                   ),
                 ),
@@ -1425,6 +1257,7 @@ class _CategoryShortcut extends StatelessWidget {
 class _HomeTypeCard extends StatelessWidget {
   const _HomeTypeCard({
     required this.label,
+    required this.subtitle,
     required this.icon,
     required this.accent,
     required this.selected,
@@ -1432,6 +1265,7 @@ class _HomeTypeCard extends StatelessWidget {
   });
 
   final String label;
+  final String subtitle;
   final IconData icon;
   final Color accent;
   final bool selected;
@@ -1450,7 +1284,7 @@ class _HomeTypeCard extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(15),
           child: Container(
-            height: 104,
+            height: 128,
             padding: const EdgeInsets.fromLTRB(4, 10, 4, 7),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(15),
@@ -1471,20 +1305,28 @@ class _HomeTypeCard extends StatelessWidget {
                   child: Icon(icon, size: 22, color: accent),
                 ),
                 const SizedBox(height: 7),
-                Expanded(
-                  child: Center(
-                    child: Text(
-                      label.tr,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.1,
-                        fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                        color: colors.onSurface,
-                      ),
-                    ),
+                Text(
+                  label.tr,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.1,
+                    fontWeight: FontWeight.w800,
+                    color: colors.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  subtitle.tr,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 10,
+                    height: 1.12,
+                    color: colors.onSurface.withValues(alpha: .56),
                   ),
                 ),
               ],

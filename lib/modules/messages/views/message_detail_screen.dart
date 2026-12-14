@@ -11,6 +11,7 @@ import '../../../core/models/chat_rooms.dart';
 import '../../../core/services/show_toast.dart';
 import '../../../controllers/funcController.dart';
 import '../../profile/views/service_provider_screen.dart';
+import '../controllers/messages_controller.dart';
 
 class MessageDetailScreen extends StatefulWidget {
   const MessageDetailScreen({super.key});
@@ -401,6 +402,17 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
 
     return AppBar(
       titleSpacing: 4,
+      actions: [
+        PopupMenuButton<bool>(
+          tooltip: 'Suhbatni o‘chirish',
+          icon: const Icon(LucideIcons.ellipsisVertical),
+          onSelected: _confirmDeleteConversation,
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: false, child: Text('Suhbatni faqat mendan o‘chirish')),
+            PopupMenuItem(value: true, child: Text('Suhbatni ikkala tomondan o‘chirish')),
+          ],
+        ),
+      ],
       title: InkWell(
         onTap: _showOtherUserProfile,
         child: Row(
@@ -431,6 +443,36 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _confirmDeleteConversation(bool forEveryone) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Suhbatni o‘chirish'),
+        content: Text(forEveryone
+            ? 'Barcha xabarlar ikkala tomondan ham o‘chiriladi. Davom etasizmi?'
+            : 'Suhbat faqat sizning ro‘yxatingizdan o‘chiriladi. Davom etasizmi?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Bekor qilish')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('O‘chirish')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _apiController.deleteConversation(_room.id,
+          forEveryone: forEveryone);
+      if (!mounted) return;
+      if (Get.isRegistered<MessagesController>()) {
+        await Get.find<MessagesController>().fetchMessages();
+      }
+      if (mounted) Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted) Get.snackbar('Xatolik', 'Suhbatni o‘chirib bo‘lmadi.');
+    }
   }
 
   Future<void> _showOtherUserProfile() async {
@@ -621,6 +663,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
     BuildContext context,
     Map<String, dynamic> msg,
   ) {
+    final GlobalKey bubbleKey = GlobalKey();
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final resume = msg['resume'];
@@ -684,6 +727,8 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
             child: Material(
               color: Colors.transparent,
               child: InkWell(
+                onLongPress: () => _showMessageOptions(context, msg, bubbleKey),
+                key: bubbleKey,
                 onTap: () => _showResumeDialog(context, resume: resume),
                 splashColor: titleColor.withValues(alpha: 0.06),
                 highlightColor: titleColor.withValues(alpha: 0.04),
@@ -962,9 +1007,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
             child: InkWell(
               key: bubbleKey,
               onLongPress: () {
-                if (isMe) {
-                  _showMessageOptions(context, msg, bubbleKey);
-                }
+                _showMessageOptions(context, msg, bubbleKey);
               },
               borderRadius: radius,
               splashColor: bubbleTextColor.withValues(alpha: 0.06),
@@ -1213,7 +1256,8 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
         ),
       ),
       items: [
-        PopupMenuItem<String>(
+        if (msg['senderId'] == _currentUserId &&
+            '${msg['content'] ?? ''}'.trim().isNotEmpty) PopupMenuItem<String>(
           value: 'edit',
           height: 46,
           child: Row(
@@ -1232,7 +1276,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
           ),
         ),
         PopupMenuItem<String>(
-          value: 'delete',
+          value: 'delete_self',
           height: 46,
           child: Row(
             children: [
@@ -1243,7 +1287,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
               ),
               const SizedBox(width: 12),
               Text(
-                'Xabarni o\'chirish'.tr,
+                'Faqat mendan o‘chirish'.tr,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: Theme.of(context).colorScheme.error,
                 ),
@@ -1251,12 +1295,17 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
             ],
           ),
         ),
+        if (msg['senderId'] == _currentUserId)
+          const PopupMenuItem<String>(
+            value: 'delete_everyone',
+            child: Text('Ikkala tomondan o‘chirish'),
+          ),
       ],
     ).then((value) {
       if (value == 'edit') {
         _editMessage(msg);
-      } else if (value == 'delete') {
-        _deleteMessage(msg);
+      } else if (value == 'delete_self' || value == 'delete_everyone') {
+        _deleteMessage(msg, forEveryone: value == 'delete_everyone');
       }
     });
   }
@@ -1300,9 +1349,11 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
     return false;
   }
 
-  Future<void> _deleteMessage(Map<String, dynamic> msg) async {
+  Future<void> _deleteMessage(Map<String, dynamic> msg,
+      {required bool forEveryone}) async {
     try {
-      final response = await _apiController.deleteMessage(msg['id']);
+      final response = await _apiController.deleteMessage(msg['id'],
+          forEveryone: forEveryone);
 
       if (response['success'] == true) {
         setState(() {

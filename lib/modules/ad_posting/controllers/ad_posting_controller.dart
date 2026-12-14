@@ -681,7 +681,6 @@ class AdPostingController extends GetxController {
         );
         if (imageUrl == null) {
           isSubmitting.value = false;
-          ShowToast.show('Xato', 'Rasm yuklashda xato yuz berdi', 3, 1);
           return;
         }
       }

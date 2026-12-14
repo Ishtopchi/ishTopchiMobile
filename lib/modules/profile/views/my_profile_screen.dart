@@ -202,6 +202,7 @@ class MyProfileScreenState extends State<MyProfileScreen> {
                   icon: LucideIcons.send,
                   label: 'Telegram'.tr,
                   url: 'https://t.me/ishtopchi',
+                  background: const Color(0xFF229ED9),
                 ),
               ),
               const SizedBox(width: 10),
@@ -210,6 +211,7 @@ class MyProfileScreenState extends State<MyProfileScreen> {
                   icon: FontAwesomeIcons.instagram.data,
                   label: 'Instagram'.tr,
                   url: 'https://instagram.com/ishtopchi',
+                  background: const Color(0xFFE1306C),
                 ),
               ),
             ],
@@ -242,10 +244,10 @@ class MyProfileScreenState extends State<MyProfileScreen> {
     required IconData icon,
     required String label,
     required String url,
+    required Color background,
   }) {
-    final theme = Theme.of(context);
     return Material(
-      color: theme.cardTheme.color ?? theme.colorScheme.surfaceContainer,
+      color: background,
       borderRadius: BorderRadius.circular(AppTheme.radiusCard),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppTheme.radiusCard),
@@ -257,9 +259,18 @@ class MyProfileScreenState extends State<MyProfileScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 20, color: theme.colorScheme.primary),
+              Icon(icon, size: 20, color: Colors.white),
               const SizedBox(width: 8),
-              Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
             ],
           ),
         ),

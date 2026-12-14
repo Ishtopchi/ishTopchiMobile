@@ -37,8 +37,8 @@ class _SupportScreenState extends State<SupportScreen> {
             child: AppTile(
               icon: LucideIcons.mail,
               title: 'Email'.tr,
-              subtitle: 'support@ishtopchi.uz',
-              onTap: () => _launchURL('mailto:support@ishtopchi.uz'),
+              subtitle: 'ishtopchi@gmail.com',
+              onTap: () => _launchURL('mailto:ishtopchi@gmail.com'),
             ),
           ),
           AppReveal(

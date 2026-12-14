@@ -108,7 +108,7 @@ class _SuccessNotificationState extends State<SuccessNotification>
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  'E’loningiz yuborildi. Admin tekshiruvidan so‘ng ilovada ko‘rinadi.'
+                  'E’loningiz admin tasdig‘idan keyin joylanadi.'
                       .tr,
                   style: theme.textTheme.titleMedium,
                   textAlign: TextAlign.center,

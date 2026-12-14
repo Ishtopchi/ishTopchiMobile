@@ -292,7 +292,11 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
           token,
           useServiceApi: true,
         );
-        if (!mounted || !created) return;
+        if (!mounted) return;
+        if (!created) {
+          setState(() => error = 'Xizmat saqlanmadi. Xatoni tekshirib, qayta urinib ko‘ring.');
+          return;
+        }
       }
       serviceName.clear();
       workSample = null;
@@ -308,9 +312,13 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                 : 'Xizmatingiz tasdiqlashga yuborildi.';
       });
       await _load();
+      if (mounted) Get.snackbar('Xizmat', successMessage!);
     } catch (e) {
-      if (mounted)
-        setState(() => error = _errorMessage(e, 'Xizmatni saqlab bo‘lmadi.'));
+      if (mounted) {
+        final message = _errorMessage(e, 'Xizmatni saqlab bo‘lmadi.');
+        setState(() => error = message);
+        Get.snackbar('Xizmat saqlanmadi', message);
+      }
     } finally {
       if (mounted) setState(() => addingService = false);
     }

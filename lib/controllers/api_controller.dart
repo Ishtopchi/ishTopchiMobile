@@ -56,36 +56,6 @@ class ApiController extends GetxController {
   final FuncController funcController = Get.find<FuncController>();
   int _postRequestRevision = 0;
 
-  Future<Map<String, dynamic>> fetchAiStatus() async {
-    final response = await _dio.get(
-      '$_baseUrl/ai/status',
-      options: Options(headers: _serviceAuthHeaders),
-    );
-    final payload = response.data;
-    return Map<String, dynamic>.from(
-      payload is Map && payload['data'] is Map
-          ? payload['data']
-          : payload as Map,
-    );
-  }
-
-  Future<String> askAi({
-    required String purpose,
-    required String prompt,
-  }) async {
-    final response = await _dio.post(
-      '$_baseUrl/ai/assist',
-      data: {'purpose': purpose, 'prompt': prompt.trim()},
-      options: Options(headers: _serviceAuthHeaders),
-    );
-    final payload = response.data;
-    final data =
-        payload is Map && payload['data'] is Map ? payload['data'] : payload;
-    if (data is Map && data['answer'] is String)
-      return data['answer'] as String;
-    throw const FormatException('AI javobi topilmadi');
-  }
-
   Future<String?> uploadImage(
     Object image,
     String? token, {
@@ -112,6 +82,8 @@ class ApiController extends GetxController {
         '${useServiceApi ? _serviceBaseUrl : _baseUrl}/upload/image',
         data: formData,
         options: Options(
+          sendTimeout: const Duration(seconds: 60),
+          receiveTimeout: const Duration(seconds: 60),
           headers: {
             'accept': 'application/json',
             'Authorization': 'Bearer $token',
@@ -139,8 +111,18 @@ class ApiController extends GetxController {
         debugPrint('❌ uploadImage xatolik: ${response.statusCode}');
         return null;
       }
+    } on DioException catch (e) {
+      ShowToast.show(
+        'Xatolik',
+        _apiErrorMessage(e.response?.data, e.response?.statusCode,
+            'Rasm yuklanmadi. Internetni tekshirib, qayta urinib ko‘ring.'),
+        3,
+        1,
+      );
+      debugPrint('❌ uploadImage exception: $e');
+      return null;
     } catch (e) {
-      ShowToast.show('Xatolik', 'Exxx nimadir xato ketdi', 3, 1);
+      ShowToast.show('Xatolik', 'Rasm yuklanmadi. Qayta urinib ko‘ring.', 3, 1);
       debugPrint('❌ uploadImage exception: $e');
       return null;
     }
@@ -1163,6 +1145,7 @@ class ApiController extends GetxController {
         '${useServiceApi ? _serviceBaseUrl : _baseUrl}/posts',
         data: json.encode(postData),
         options: Options(
+          receiveTimeout: const Duration(seconds: 30),
           headers: {
             'accept': '*/*',
             'Authorization': 'Bearer $token',
@@ -1183,9 +1166,17 @@ class ApiController extends GetxController {
         );
         return false;
       }
+    } on DioException catch (e) {
+      final message = e.response?.statusCode == 401
+          ? 'Kirish muddati tugagan. Ilovaga qayta kiring.'
+          : _apiErrorMessage(e.response?.data, e.response?.statusCode,
+              'E’lon yuborilmadi. Internetni tekshirib, qayta urinib ko‘ring.');
+      debugPrint('❌ createPost exception: $e');
+      ShowToast.show('E’lon yuborilmadi', message, 3, 1, duration: 6);
+      return false;
     } catch (e) {
       debugPrint('❌ createPost exception: $e');
-      ShowToast.show('Xatolik'.tr, 'Post yuborishda xato: $e', 3, 1);
+      ShowToast.show('E’lon yuborilmadi', 'Qayta urinib ko‘ring.', 3, 1);
       return false;
     }
   }
@@ -1633,10 +1624,12 @@ class ApiController extends GetxController {
   }
 
   // Xabarni o'chirish
-  Future<Map<String, dynamic>> deleteMessage(int messageId) async {
+  Future<Map<String, dynamic>> deleteMessage(int messageId,
+      {bool forEveryone = false}) async {
     try {
       final response = await _dio.delete(
         '$_baseUrl/message/$messageId',
+        queryParameters: {'scope': forEveryone ? 'everyone' : 'self'},
         options: Options(
           headers: {
             'accept': '*/*',
@@ -1662,6 +1655,14 @@ class ApiController extends GetxController {
       ShowToast.show('Xatolik', 'Xabarni o\'chirishda xato yuz berdi', 3, 1);
       return {'success': false};
     }
+  }
+
+  Future<void> deleteConversation(int roomId, {bool forEveryone = false}) async {
+    await _dio.delete(
+      '$_baseUrl/chat-rooms/$roomId',
+      queryParameters: {'scope': forEveryone ? 'everyone' : 'self'},
+      options: Options(headers: _serviceAuthHeaders),
+    );
   }
 
   // Yoqtirish (wishlist'ga qo'shish)
