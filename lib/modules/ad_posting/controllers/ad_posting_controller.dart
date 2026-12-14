@@ -143,6 +143,7 @@ class AdPostingController extends GetxController {
   final selectedEmploymentType = ''.obs;
   final isSubmitting = false.obs;
   final submissionSuccess = false.obs;
+  final submissionError = ''.obs;
 
   final ImagePicker _picker = ImagePicker();
   final ApiController apiController = Get.find<ApiController>();
@@ -628,6 +629,7 @@ class AdPostingController extends GetxController {
       coordinates != null;
 
   Future<void> submitAd() async {
+    submissionError.value = '';
     // Prevent double submit
     if (isSubmitting.value) {
       return;
@@ -646,6 +648,7 @@ class AdPostingController extends GetxController {
     }
 
     if (!validateForm()) {
+      submissionError.value = 'Majburiy maydonlarni tekshiring.';
       print('E’lon formasi to‘liq to‘ldirilmagan.');
       ShowToast.show(
         'Xato',
@@ -751,7 +754,12 @@ class AdPostingController extends GetxController {
         token,
         useServiceApi: selectedPostType.value == 'SERVICE',
       );
-      if (!created) return;
+      if (!created) {
+        submissionError.value =
+            apiController.lastPostError ??
+            'E’lon yuborilmadi. Qayta urinib ko‘ring.';
+        return;
+      }
 
       // Set success state
       submissionSuccess.value = true;
@@ -760,6 +768,8 @@ class AdPostingController extends GetxController {
       await clearForm();
     } catch (e) {
       print('submitAd xatolik: $e');
+      submissionError.value =
+          'E’lon yuborilmadi. Ma’lumotlarni tekshirib, qayta urinib ko‘ring.';
       ShowToast.show('Xato', 'E\'lon yuborishda xato yuz berdi: $e', 3, 1);
     } finally {
       // Reset submitting state

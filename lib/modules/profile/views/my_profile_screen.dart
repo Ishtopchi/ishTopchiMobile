@@ -202,7 +202,7 @@ class MyProfileScreenState extends State<MyProfileScreen> {
                   icon: LucideIcons.send,
                   label: 'Telegram'.tr,
                   url: 'https://t.me/ishtopchi',
-                  background: const Color(0xFF229ED9),
+                  subtitle: 'Bizning kanalimiz'.tr,
                 ),
               ),
               const SizedBox(width: 10),
@@ -211,7 +211,7 @@ class MyProfileScreenState extends State<MyProfileScreen> {
                   icon: FontAwesomeIcons.instagram.data,
                   label: 'Instagram'.tr,
                   url: 'https://instagram.com/ishtopchi',
-                  background: const Color(0xFFE1306C),
+                  subtitle: 'Bizni kuzating'.tr,
                 ),
               ),
             ],
@@ -244,10 +244,11 @@ class MyProfileScreenState extends State<MyProfileScreen> {
     required IconData icon,
     required String label,
     required String url,
-    required Color background,
+    required String subtitle,
   }) {
+    final theme = Theme.of(context);
     return Material(
-      color: background,
+      color: theme.cardTheme.color ?? theme.colorScheme.surfaceContainer,
       borderRadius: BorderRadius.circular(AppTheme.radiusCard),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppTheme.radiusCard),
@@ -255,20 +256,30 @@ class MyProfileScreenState extends State<MyProfileScreen> {
             () =>
                 launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 12),
+          padding: const EdgeInsets.all(12),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 20, color: Colors.white),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                  ),
+              Icon(icon, size: 25, color: theme.colorScheme.primary),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 10.5,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

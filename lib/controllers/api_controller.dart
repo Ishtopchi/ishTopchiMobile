@@ -23,6 +23,7 @@ import '../modules/profile/views/edit_profile_screen.dart';
 import 'funcController.dart';
 
 class ApiController extends GetxController {
+  String? lastPostError;
   static const bool serviceApiEnabled = bool.fromEnvironment(
     'ISHTOPCHI_SERVICE_API_ENABLED',
     defaultValue: true,
@@ -114,8 +115,11 @@ class ApiController extends GetxController {
     } on DioException catch (e) {
       ShowToast.show(
         'Xatolik',
-        _apiErrorMessage(e.response?.data, e.response?.statusCode,
-            'Rasm yuklanmadi. Internetni tekshirib, qayta urinib ko‘ring.'),
+        _apiErrorMessage(
+          e.response?.data,
+          e.response?.statusCode,
+          'Rasm yuklanmadi. Internetni tekshirib, qayta urinib ko‘ring.',
+        ),
         3,
         1,
       );
@@ -1140,6 +1144,7 @@ class ApiController extends GetxController {
     String token, {
     bool useServiceApi = false,
   }) async {
+    lastPostError = null;
     try {
       final response = await _dio.post(
         '${useServiceApi ? _serviceBaseUrl : _baseUrl}/posts',
@@ -1158,6 +1163,8 @@ class ApiController extends GetxController {
         return true;
       } else {
         debugPrint('❌ createPost xatolik: ${response.statusCode}');
+        lastPostError =
+            'Server e’lonni qabul qilmadi (${response.statusCode}).';
         ShowToast.show(
           'Xatolik'.tr,
           'Post yuborishda xatolik yuz berdi'.tr,
@@ -1167,15 +1174,21 @@ class ApiController extends GetxController {
         return false;
       }
     } on DioException catch (e) {
-      final message = e.response?.statusCode == 401
-          ? 'Kirish muddati tugagan. Ilovaga qayta kiring.'
-          : _apiErrorMessage(e.response?.data, e.response?.statusCode,
-              'E’lon yuborilmadi. Internetni tekshirib, qayta urinib ko‘ring.');
+      final message =
+          e.response?.statusCode == 401
+              ? 'Kirish muddati tugagan. Ilovaga qayta kiring.'
+              : _apiErrorMessage(
+                e.response?.data,
+                e.response?.statusCode,
+                'E’lon yuborilmadi. Internetni tekshirib, qayta urinib ko‘ring.',
+              );
+      lastPostError = message;
       debugPrint('❌ createPost exception: $e');
       ShowToast.show('E’lon yuborilmadi', message, 3, 1, duration: 6);
       return false;
     } catch (e) {
       debugPrint('❌ createPost exception: $e');
+      lastPostError = 'E’lon yuborilmadi. Qayta urinib ko‘ring.';
       ShowToast.show('E’lon yuborilmadi', 'Qayta urinib ko‘ring.', 3, 1);
       return false;
     }
@@ -1624,8 +1637,10 @@ class ApiController extends GetxController {
   }
 
   // Xabarni o'chirish
-  Future<Map<String, dynamic>> deleteMessage(int messageId,
-      {bool forEveryone = false}) async {
+  Future<Map<String, dynamic>> deleteMessage(
+    int messageId, {
+    bool forEveryone = false,
+  }) async {
     try {
       final response = await _dio.delete(
         '$_baseUrl/message/$messageId',
@@ -1657,7 +1672,10 @@ class ApiController extends GetxController {
     }
   }
 
-  Future<void> deleteConversation(int roomId, {bool forEveryone = false}) async {
+  Future<void> deleteConversation(
+    int roomId, {
+    bool forEveryone = false,
+  }) async {
     await _dio.delete(
       '$_baseUrl/chat-rooms/$roomId',
       queryParameters: {'scope': forEveryone ? 'everyone' : 'self'},

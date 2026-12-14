@@ -148,14 +148,16 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     if (image == null) return;
     final bytes = await image.readAsBytes();
     if (bytes.length > 5 * 1024 * 1024) {
-      if (mounted) setState(() => error = 'Ish namunasi 5 MB dan kichik bo‘lsin.');
+      if (mounted)
+        setState(() => error = 'Ish namunasi 5 MB dan kichik bo‘lsin.');
       return;
     }
-    if (mounted) setState(() {
-      workSample = image;
-      workSamplePreview = bytes;
-      existingWorkSampleUrl = null;
-    });
+    if (mounted)
+      setState(() {
+        workSample = image;
+        workSamplePreview = bytes;
+        existingWorkSampleUrl = null;
+      });
   }
 
   Future<void> _reauthenticate() async {
@@ -260,7 +262,9 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       if (workSample != null) {
         workSampleUrl = await api.uploadImage(workSample!, token);
         if (workSampleUrl == null) {
-          throw StateError('Ish namunasini yuklab bo‘lmadi. Qayta urinib ko‘ring.');
+          throw StateError(
+            'Ish namunasini yuklab bo‘lmadi. Qayta urinib ko‘ring.',
+          );
         }
       }
       if (editingServiceId != null) {
@@ -294,7 +298,12 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
         );
         if (!mounted) return;
         if (!created) {
-          setState(() => error = 'Xizmat saqlanmadi. Xatoni tekshirib, qayta urinib ko‘ring.');
+          setState(
+            () =>
+                error =
+                    api.lastPostError ??
+                    'Xizmat saqlanmadi. Qayta urinib ko‘ring.',
+          );
           return;
         }
       }
@@ -386,20 +395,23 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     if (listing.id == null) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Xizmatni o‘chirish'),
-        content: const Text('Xizmat qidiruvdan olib tashlanadi. Oldingi buyurtmalar va yozishmalar saqlanadi.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Bekor qilish'),
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Xizmatni o‘chirish'),
+            content: const Text(
+              'Xizmat qidiruvdan olib tashlanadi. Oldingi buyurtmalar va yozishmalar saqlanadi.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Bekor qilish'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('O‘chirish'),
+              ),
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('O‘chirish'),
-          ),
-        ],
-      ),
     );
     if (confirmed != true) return;
     try {
@@ -408,7 +420,10 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       await _load();
       if (mounted) setState(() => successMessage = 'Xizmat o‘chirildi.');
     } catch (exception) {
-      if (mounted) setState(() => error = _errorMessage(exception, 'Xizmatni o‘chirib bo‘lmadi.'));
+      if (mounted)
+        setState(
+          () => error = _errorMessage(exception, 'Xizmatni o‘chirib bo‘lmadi.'),
+        );
     }
   }
 
@@ -731,14 +746,20 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                       ),
                       const SizedBox(height: 10),
                       OutlinedButton.icon(
-                        onPressed: enabled && !addingService ? _pickWorkSample : null,
+                        onPressed:
+                            enabled && !addingService ? _pickWorkSample : null,
                         icon: const Icon(Icons.add_photo_alternate_outlined),
                         label: const Text('Ish namunasini qo‘shish'),
                       ),
                       if (workSamplePreview != null)
                         ClipRRect(
                           borderRadius: BorderRadius.circular(12),
-                          child: Image.memory(workSamplePreview!, height: 150, width: double.infinity, fit: BoxFit.cover),
+                          child: Image.memory(
+                            workSamplePreview!,
+                            height: 150,
+                            width: double.infinity,
+                            fit: BoxFit.cover,
+                          ),
                         )
                       else if (existingWorkSampleUrl != null)
                         ClipRRect(
@@ -750,10 +771,15 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                             height: 150,
                             width: double.infinity,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                            errorBuilder:
+                                (_, __, ___) => const SizedBox.shrink(),
                           ),
                         ),
                       const SizedBox(height: 12),
+                      if (error != null) ...[
+                        _notice(colors, error!, isError: true),
+                        const SizedBox(height: 8),
+                      ],
                       FilledButton.icon(
                         onPressed:
                             enabled && !saving && !addingService
@@ -840,9 +866,23 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: [
-                  Expanded(child: _availabilityButton(listing, 'AVAILABLE', 'Bo‘shman', enabled)),
+                  Expanded(
+                    child: _availabilityButton(
+                      listing,
+                      'AVAILABLE',
+                      'Bo‘shman',
+                      enabled,
+                    ),
+                  ),
                   const SizedBox(width: 8),
-                  Expanded(child: _availabilityButton(listing, 'BUSY', 'Bandman', enabled)),
+                  Expanded(
+                    child: _availabilityButton(
+                      listing,
+                      'BUSY',
+                      'Bandman',
+                      enabled,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -866,13 +906,19 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     );
   }
 
-  Widget _availabilityButton(Data listing, String value, String label, bool enabled) {
+  Widget _availabilityButton(
+    Data listing,
+    String value,
+    String label,
+    bool enabled,
+  ) {
     final selected = listing.serviceAvailability == value;
     final colors = Theme.of(context).colorScheme;
     return OutlinedButton(
-      onPressed: enabled && !availabilityUpdating
-          ? () => _setListingAvailability(listing, value)
-          : null,
+      onPressed:
+          enabled && !availabilityUpdating
+              ? () => _setListingAvailability(listing, value)
+              : null,
       style: OutlinedButton.styleFrom(
         backgroundColor: selected ? colors.primary : colors.surface,
         foregroundColor: selected ? colors.onPrimary : colors.onSurface,

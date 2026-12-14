@@ -322,10 +322,34 @@ class _MainContentState extends State<MainContent> {
   Widget _buildHomeCategoryTiles(BuildContext context) {
     final selected = funcController.mainFeedFilter.value;
     const categories = <(String, String, String, IconData, Color)>[
-      ('FULL_TIME', 'Doimiy ish', 'Doimiy ish o‘rinlari', LucideIcons.briefcaseBusiness, Color(0xFF284D88)),
-      ('SERVICE', 'Xizmatlar', 'Ustalar va xizmatlar', LucideIcons.wrench, Color(0xFF188E83)),
-      ('DAILY', 'Kunlik ishlar', 'Qisqa muddatli ish', LucideIcons.calendarDays, Color(0xFFD49326)),
-      ('REMOTE', 'Masofaviy ish', 'Frilanserlik ishlar', LucideIcons.laptop, Color(0xFF7454B0)),
+      (
+        'FULL_TIME',
+        'Doimiy ish',
+        'Doimiy ish o‘rinlari',
+        LucideIcons.briefcaseBusiness,
+        Color(0xFF284D88),
+      ),
+      (
+        'SERVICE',
+        'Xizmatlar',
+        'Ustalar va xizmatlar',
+        LucideIcons.wrench,
+        Color(0xFF188E83),
+      ),
+      (
+        'DAILY',
+        'Kunlik ishlar',
+        'Qisqa muddatli ish',
+        LucideIcons.calendarDays,
+        Color(0xFFD49326),
+      ),
+      (
+        'REMOTE',
+        'Masofaviy ish',
+        'Frilanserlik ishlar',
+        LucideIcons.laptop,
+        Color(0xFF7454B0),
+      ),
     ];
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -420,18 +444,23 @@ class _MainContentState extends State<MainContent> {
             ],
           ),
         ),
-        Obx(() => funcController.mainFeedFilter.value == 'ALL'
-            ? const SizedBox.shrink()
-            : IconButton(
-                tooltip: 'Barcha e’lonlar',
-                onPressed: () => _selectMainFeedFilter('ALL'),
-                icon: const Icon(LucideIcons.rotateCcw, size: 18),
-              )),
+        Obx(
+          () =>
+              funcController.mainFeedFilter.value == 'ALL'
+                  ? const SizedBox.shrink()
+                  : IconButton(
+                    tooltip: 'Barcha e’lonlar',
+                    onPressed: () => _selectMainFeedFilter('ALL'),
+                    icon: const Icon(LucideIcons.rotateCcw, size: 18),
+                  ),
+        ),
         const SizedBox(width: 5),
-        Obx(() => _ViewToggle(
-              isGrid: funcController.isGridView.value,
-              onChanged: (grid) => funcController.isGridView.value = grid,
-            )),
+        Obx(
+          () => _ViewToggle(
+            isGrid: funcController.isGridView.value,
+            onChanged: (grid) => funcController.isGridView.value = grid,
+          ),
+        ),
       ],
     );
   }
@@ -1284,7 +1313,7 @@ class _HomeTypeCard extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(15),
           child: Container(
-            height: 128,
+            height: 116,
             padding: const EdgeInsets.fromLTRB(4, 10, 4, 7),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(15),

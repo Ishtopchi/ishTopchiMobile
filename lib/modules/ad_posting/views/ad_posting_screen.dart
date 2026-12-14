@@ -1251,28 +1251,42 @@ class _AdPostingScreenState extends State<AdPostingScreen>
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: Obx(
-              () => Row(
+              () => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  OutlinedButton.icon(
-                    onPressed:
-                        controller.isSubmitting.value
-                            ? null
-                            : () => setState(() => _step = 1),
-                    icon: const Icon(LucideIcons.arrowLeft),
-                    label: Text('Ortga'.tr),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: AppButton(
-                      label: 'E’lonni joylash'.tr,
-                      leading: const Icon(LucideIcons.send),
-                      filled: true,
-                      loading: controller.isSubmitting.value,
-                      onPressed:
-                          controller.isSubmitting.value
-                              ? null
-                              : controller.submitAd,
+                  if (controller.submissionError.value.isNotEmpty) ...[
+                    Text(
+                      controller.submissionError.value,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
                     ),
+                    const SizedBox(height: 8),
+                  ],
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed:
+                            controller.isSubmitting.value
+                                ? null
+                                : () => setState(() => _step = 1),
+                        icon: const Icon(LucideIcons.arrowLeft),
+                        label: Text('Ortga'.tr),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: AppButton(
+                          label: 'E’lonni joylash'.tr,
+                          leading: const Icon(LucideIcons.send),
+                          filled: true,
+                          loading: controller.isSubmitting.value,
+                          onPressed:
+                              controller.isSubmitting.value
+                                  ? null
+                                  : controller.submitAd,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
