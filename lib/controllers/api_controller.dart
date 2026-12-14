@@ -24,6 +24,31 @@ import 'funcController.dart';
 
 class ApiController extends GetxController {
   String? lastPostError;
+
+  Future<Map<String, dynamic>> fetchAiChat() async {
+    final response = await _dio.get(
+      '$_baseUrl/ai/chat/messages',
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  Future<Map<String, dynamic>> sendAiChat(String message) async {
+    final response = await _dio.post(
+      '$_baseUrl/ai/chat/messages',
+      data: {'message': message},
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  Future<void> clearAiChat() async {
+    await _dio.delete(
+      '$_baseUrl/ai/chat/messages',
+      options: Options(headers: _serviceAuthHeaders),
+    );
+  }
+
   static const bool serviceApiEnabled = bool.fromEnvironment(
     'ISHTOPCHI_SERVICE_API_ENABLED',
     defaultValue: true,

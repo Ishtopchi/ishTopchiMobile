@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:get/get.dart';
 import '../../../common/widgets/app_ui.dart';
+import '../../../common/widgets/emoji_picker_sheet.dart';
 import '../../../config/theme/app_colors.dart';
 import '../../../config/theme/app_dimensions.dart';
 import '../../../config/theme/app_theme.dart';
@@ -407,10 +408,17 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
           tooltip: 'Suhbatni o‘chirish',
           icon: const Icon(LucideIcons.ellipsisVertical),
           onSelected: _confirmDeleteConversation,
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: false, child: Text('Suhbatni faqat mendan o‘chirish')),
-            PopupMenuItem(value: true, child: Text('Suhbatni ikkala tomondan o‘chirish')),
-          ],
+          itemBuilder:
+              (_) => const [
+                PopupMenuItem(
+                  value: false,
+                  child: Text('Suhbatni faqat mendan o‘chirish'),
+                ),
+                PopupMenuItem(
+                  value: true,
+                  child: Text('Suhbatni ikkala tomondan o‘chirish'),
+                ),
+              ],
         ),
       ],
       title: InkWell(
@@ -448,23 +456,32 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
   Future<void> _confirmDeleteConversation(bool forEveryone) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Suhbatni o‘chirish'),
-        content: Text(forEveryone
-            ? 'Barcha xabarlar ikkala tomondan ham o‘chiriladi. Davom etasizmi?'
-            : 'Suhbat faqat sizning ro‘yxatingizdan o‘chiriladi. Davom etasizmi?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Bekor qilish')),
-          TextButton(onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('O‘chirish')),
-        ],
-      ),
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Suhbatni o‘chirish'),
+            content: Text(
+              forEveryone
+                  ? 'Barcha xabarlar ikkala tomondan ham o‘chiriladi. Davom etasizmi?'
+                  : 'Suhbat faqat sizning ro‘yxatingizdan o‘chiriladi. Davom etasizmi?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Bekor qilish'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('O‘chirish'),
+              ),
+            ],
+          ),
     );
     if (confirmed != true) return;
     try {
-      await _apiController.deleteConversation(_room.id,
-          forEveryone: forEveryone);
+      await _apiController.deleteConversation(
+        _room.id,
+        forEveryone: forEveryone,
+      );
       if (!mounted) return;
       if (Get.isRegistered<MessagesController>()) {
         await Get.find<MessagesController>().fetchMessages();
@@ -1172,6 +1189,12 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              IconButton(
+                tooltip: 'Emoji',
+                icon: const Icon(LucideIcons.smile),
+                onPressed:
+                    () => EmojiPickerSheet.show(context, _textController),
+              ),
               Expanded(
                 // Bezak mavzudagi `inputDecorationTheme` dan keladi.
                 child: TextField(
@@ -1257,24 +1280,25 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
       ),
       items: [
         if (msg['senderId'] == _currentUserId &&
-            '${msg['content'] ?? ''}'.trim().isNotEmpty) PopupMenuItem<String>(
-          value: 'edit',
-          height: 46,
-          child: Row(
-            children: [
-              Icon(
-                LucideIcons.pencil,
-                color: Theme.of(context).colorScheme.primary,
-                size: 17,
-              ),
-              const SizedBox(width: 12),
-              Text(
-                'Xabarni tahrirlash'.tr,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ],
+            '${msg['content'] ?? ''}'.trim().isNotEmpty)
+          PopupMenuItem<String>(
+            value: 'edit',
+            height: 46,
+            child: Row(
+              children: [
+                Icon(
+                  LucideIcons.pencil,
+                  color: Theme.of(context).colorScheme.primary,
+                  size: 17,
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  'Xabarni tahrirlash'.tr,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ],
+            ),
           ),
-        ),
         PopupMenuItem<String>(
           value: 'delete_self',
           height: 46,
@@ -1349,11 +1373,15 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
     return false;
   }
 
-  Future<void> _deleteMessage(Map<String, dynamic> msg,
-      {required bool forEveryone}) async {
+  Future<void> _deleteMessage(
+    Map<String, dynamic> msg, {
+    required bool forEveryone,
+  }) async {
     try {
-      final response = await _apiController.deleteMessage(msg['id'],
-          forEveryone: forEveryone);
+      final response = await _apiController.deleteMessage(
+        msg['id'],
+        forEveryone: forEveryone,
+      );
 
       if (response['success'] == true) {
         setState(() {

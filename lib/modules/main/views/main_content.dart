@@ -17,6 +17,7 @@ import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
 import '../../../core/utils/breakpoints.dart';
 import '../../../core/utils/salary_format.dart';
+import '../../ai/views/ai_assistant_screen.dart';
 
 /// Asosiy lenta: qidiruv, filtr paneli va eʼlonlar roʻyxati.
 ///
@@ -289,6 +290,18 @@ class _MainContentState extends State<MainContent> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
             child: _buildMapShortcut(context),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: OutlinedButton.icon(
+              onPressed: () => Get.to(() => const AiAssistantScreen()),
+              icon: const Icon(LucideIcons.sparkles),
+              label: const Text('AI yordamchi · ish, xizmat, rezyume'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+                alignment: Alignment.centerLeft,
+              ),
+            ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
