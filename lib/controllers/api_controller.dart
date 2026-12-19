@@ -895,6 +895,7 @@ class ApiController extends GetxController {
         page == 1 ? ++_postRequestRevision : _postRequestRevision;
     try {
       funcController.isLoading.value = true;
+      if (page == 1) funcController.postsLoadFailed.value = false;
       if (postType == 'SERVICE' && !serviceApiEnabled) {
         if (page == 1) {
           funcController.posts.clear();
@@ -946,6 +947,7 @@ class ApiController extends GetxController {
     } catch (e) {
       if (requestRevision == _postRequestRevision) {
         debugPrint('fetchPosts xatolik (page $page): $e');
+        if (page == 1) funcController.postsLoadFailed.value = true;
       }
     } finally {
       if (requestRevision == _postRequestRevision) {

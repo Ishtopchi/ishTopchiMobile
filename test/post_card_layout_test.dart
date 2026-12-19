@@ -228,6 +228,123 @@ void main() {
     expect(tester.takeException(), isNull, reason: 'roʻyxat → katak');
   });
 
+  testWidgets('xizmat kartasi narx va bandlikni to‘g‘ri ko‘rsatadi', (
+    tester,
+  ) async {
+    final service =
+        _heavyPost(1)
+          ..postType = 'SERVICE'
+          ..jobType = null
+          ..salaryFrom = null
+          ..salaryTo = null
+          ..servicePriceType = 'NEGOTIABLE'
+          ..serviceAvailability = 'BUSY';
+    Get.find<FuncController>().isGridView.value = false;
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+            child: PostCard(post: service, mePost: false),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Narx kelishiladi'), findsOneWidget);
+    expect(find.text('Bandman'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ish kartasi maoshsiz va ish jadvali bilan toshmaydi', (
+    tester,
+  ) async {
+    final job =
+        _heavyPost(1)
+          ..postType = 'JOB'
+          ..salaryFrom = null
+          ..salaryTo = null
+          ..jobType = 'REMOTE'
+          ..employmentType = 'PART_TIME';
+    Get.find<FuncController>().isGridView.value = false;
+    tester.view.physicalSize = const Size(320, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+            child: PostCard(post: job, mePost: false),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Kelishiladi'), findsOneWidget);
+    expect(find.text('Masofaviy ish'), findsOneWidget);
+    expect(find.text('Yarim stavka'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ish e’lonini tahrirlash oynasi tor ekranda ochiladi', (
+    tester,
+  ) async {
+    Get.find<FuncController>().isGridView.value = false;
+    tester.view.physicalSize = const Size(320, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(body: PostCard(post: _heavyPost(1), mePost: true)),
+      ),
+    );
+    await tester.tap(find.text('Tahrirlash'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ish e’lonini tahrirlash'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Bekor qilish'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ish e’lonini tahrirlash'), findsNothing);
+  });
+
+  testWidgets('xizmat katagi haqiqiy narx va bo‘shlikni ko‘rsatadi', (
+    tester,
+  ) async {
+    final service =
+        _heavyPost(2)
+          ..postType = 'SERVICE'
+          ..jobType = null
+          ..salaryFrom = '250000'
+          ..salaryTo = '250000'
+          ..servicePriceType = 'FIXED'
+          ..serviceAvailability = 'AVAILABLE';
+    Get.find<FuncController>().isGridView.value = true;
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _primeImageCache(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: SizedBox(
+            width: 190,
+            height: 450,
+            child: PostCard(post: service, mePost: false),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Bo‘shman'), findsOneWidget);
+    expect(find.textContaining('250 000'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('roʻyxat kartasi: maosh guruhlangan, sana nisbiy', (
     tester,
   ) async {

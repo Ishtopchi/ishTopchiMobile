@@ -10,14 +10,17 @@ import 'package:pull_to_refresh_flutter3/pull_to_refresh_flutter3.dart';
 
 import '../../../common/widgets/app_ui.dart';
 import '../../../common/widgets/post_card.dart';
+import '../../../common/widgets/premium_components.dart';
 import '../../../common/widgets/refresh_component.dart';
 import '../../../config/theme/app_dimensions.dart';
 import '../../../config/theme/app_theme.dart';
+import '../../../config/theme/app_colors.dart';
 import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
 import '../../../core/utils/breakpoints.dart';
 import '../../../core/utils/salary_format.dart';
 import '../../ai/views/ai_assistant_screen.dart';
+import '../../ad_posting/controllers/ad_posting_controller.dart';
 
 /// Asosiy lenta: qidiruv, filtr paneli va eʼlonlar roʻyxati.
 ///
@@ -54,6 +57,55 @@ class _MainContentState extends State<MainContent> {
   /// soʻrov ketardi va yozish paytida ekran qotib qolardi.
   Timer? _searchDebounce;
   bool _serviceSearchSelected = false;
+  final RxnString _specialtyQuery = RxnString();
+
+  String _effectiveSearch(String search) => [
+    search.trim(),
+    _specialtyQuery.value?.trim() ?? '',
+  ].where((part) => part.isNotEmpty).join(' ');
+
+  void _setFilterCategories(List<Map<String, dynamic>> categories) {
+    if (!mounted) return;
+    funcController.categories.assignAll(categories);
+    final specialty = _specialtyQuery.value;
+    if (specialty == null) return;
+    for (final category in categories) {
+      if ('${category['title'] ?? ''}'.trim().toLowerCase() ==
+          specialty.toLowerCase()) {
+        funcController.selectedCategory.value = category['id'] as int?;
+        _specialtyQuery.value = null;
+        break;
+      }
+    }
+  }
+
+  Map<int, String> get _extraFilterSpecialties {
+    final type = funcController.mainFeedFilter.value;
+    final names =
+        type == 'SERVICE'
+            ? AdPostingController.serviceSpecialties
+            : type == 'REMOTE'
+            ? AdPostingController.remoteSpecialties
+            : type == 'DAILY'
+            ? AdPostingController.dailySpecialties
+            : [
+              ...AdPostingController.additionalSpecialties,
+              if (type == 'ALL') ...AdPostingController.serviceSpecialties,
+            ];
+    final existing =
+        funcController.categories
+            .map(
+              (category) => '${category['title'] ?? ''}'.trim().toLowerCase(),
+            )
+            .toSet();
+    final result = <int, String>{};
+    for (final name in names) {
+      if (name == 'Boshqa' || !existing.add(name.toLowerCase())) continue;
+      result[-1000 - result.length] = name;
+    }
+    return result;
+  }
+
   late final Worker _serviceListingsSync = ever<int>(
     funcController.serviceListingsRevision,
     (_) {
@@ -64,7 +116,8 @@ class _MainContentState extends State<MainContent> {
   String? get _searchPostType {
     if (funcController.mainFeedFilter.value == 'SERVICE') return 'SERVICE';
     if (funcController.mainFeedFilter.value == 'JOB' ||
-        funcController.jobType.value != null) {
+        funcController.jobType.value != null ||
+        funcController.employmentType.value != null) {
       return 'JOB';
     }
     // Asosiy qidiruv barcha eʼlonlarni qamrab oladi. "ish" va "xizmat"
@@ -82,13 +135,19 @@ class _MainContentState extends State<MainContent> {
           const {'FULL_TIME', 'DAILY', 'REMOTE'}.contains(next) ? next : null;
       funcController.employmentType.value = null;
       funcController.selectedCategory.value = null;
+      _specialtyQuery.value = null;
       if (next != 'SERVICE') funcController.serviceAvailability.value = null;
     });
     apiController
-        .fetchCategories(categoryType: next == 'SERVICE' ? 'SERVICE' : 'JOB')
-        .then((categories) {
-          if (mounted) funcController.categories.assignAll(categories);
-        });
+        .fetchCategories(
+          categoryType:
+              next == 'SERVICE'
+                  ? 'SERVICE'
+                  : next == 'ALL'
+                  ? null
+                  : 'JOB',
+        )
+        .then(_setFilterCategories);
     _reloadFromStart();
   }
 
@@ -123,11 +182,11 @@ class _MainContentState extends State<MainContent> {
             categoryType:
                 funcController.mainFeedFilter.value == 'SERVICE'
                     ? 'SERVICE'
+                    : funcController.mainFeedFilter.value == 'ALL'
+                    ? null
                     : 'JOB',
           )
-          .then((categories) {
-            if (mounted) funcController.categories.assignAll(categories);
-          });
+          .then(_setFilterCategories);
     }
   }
 
@@ -149,7 +208,7 @@ class _MainContentState extends State<MainContent> {
     funcController.hasMore.value = true;
     funcController.posts.clear();
     await apiController.fetchPosts(
-      search: funcController.searchQuery.value,
+      search: _effectiveSearch(funcController.searchQuery.value),
       page: 1,
       postType: _searchPostType,
     );
@@ -162,7 +221,7 @@ class _MainContentState extends State<MainContent> {
       funcController.currentPage.value++;
       await apiController.fetchPosts(
         page: funcController.currentPage.value,
-        search: funcController.searchQuery.value,
+        search: _effectiveSearch(funcController.searchQuery.value),
         postType: _searchPostType,
       );
     }
@@ -176,7 +235,7 @@ class _MainContentState extends State<MainContent> {
     funcController.hasMore.value = true;
     await apiController.fetchPosts(
       page: 1,
-      search: funcController.searchQuery.value,
+      search: _effectiveSearch(funcController.searchQuery.value),
       postType: _searchPostType,
     );
   }
@@ -239,11 +298,21 @@ class _MainContentState extends State<MainContent> {
                       }
 
                       if (funcController.posts.isEmpty) {
+                        final loadFailed = funcController.postsLoadFailed.value;
                         return SliverToBoxAdapter(
                           child: AppEmptyState(
-                            icon: LucideIcons.fileText,
-                            title: 'Postlar mavjud emas'.tr,
-                            message: 'Postlar topilmadi tavsifi'.tr,
+                            icon:
+                                loadFailed
+                                    ? LucideIcons.wifiOff
+                                    : LucideIcons.fileText,
+                            title:
+                                loadFailed
+                                    ? 'E’lonlarni yuklab bo‘lmadi'
+                                    : 'Postlar mavjud emas'.tr,
+                            message:
+                                loadFailed
+                                    ? 'Internet aloqasini tekshirib, qayta urinib ko‘ring.'
+                                    : 'Postlar topilmadi tavsifi'.tr,
                             actionLabel: 'Qayta yuklash'.tr,
                             actionIcon: const Icon(LucideIcons.refreshCw),
                             onAction: _onRefresh,
@@ -364,36 +433,38 @@ class _MainContentState extends State<MainContent> {
         Color(0xFF7454B0),
       ),
     ];
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var i = 0; i < categories.length; i++) ...[
-          if (i > 0) const SizedBox(width: 7),
-          Expanded(
-            child: _HomeTypeCard(
-              label: categories[i].$2,
-              subtitle: categories[i].$3,
-              icon: categories[i].$4,
-              accent: categories[i].$5,
-              selected: selected == categories[i].$1,
-              onTap: () => _selectMainFeedFilter(categories[i].$1),
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < categories.length; i++) ...[
+            if (i > 0) const SizedBox(width: 7),
+            Expanded(
+              child: _HomeTypeCard(
+                label: categories[i].$2,
+                subtitle: categories[i].$3,
+                icon: categories[i].$4,
+                accent: categories[i].$5,
+                selected: selected == categories[i].$1,
+                onTap: () => _selectMainFeedFilter(categories[i].$1),
+              ),
             ),
-          ),
+          ],
         ],
-      ],
+      ),
     );
   }
 
   Widget _buildMapShortcut(BuildContext context) {
     return Material(
-      color: const Color(0xFF0A2A66),
+      color: AppColors.primaryNavy,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap:
             () => Get.to(
               () => MapPostsScreen(
-                search: funcController.searchQuery.value,
+                search: _effectiveSearch(funcController.searchQuery.value),
                 postType: _searchPostType,
               ),
             ),
@@ -632,7 +703,7 @@ class _MainContentState extends State<MainContent> {
     funcController.hasMore.value = true;
     funcController.posts.clear();
     await apiController.fetchPosts(
-      search: value,
+      search: _effectiveSearch(value),
       page: 1,
       postType: _searchPostType,
     );
@@ -645,6 +716,7 @@ class _MainContentState extends State<MainContent> {
         funcController.selectedRegion.value,
         funcController.selectedDistrict.value,
         funcController.selectedCategory.value,
+        _specialtyQuery.value,
         funcController.employmentType.value,
         funcController.sortPrice.value,
         funcController.minPrice.value,
@@ -672,7 +744,7 @@ class _MainContentState extends State<MainContent> {
               textInputAction: TextInputAction.search,
               // Bezak mavzudagi `inputDecorationTheme` dan keladi.
               decoration: InputDecoration(
-                hintText: 'Kasb yoki xizmatni qidiring'.tr,
+                hintText: 'Ish va xizmat qidirish'.tr,
                 counterText: '',
                 prefixIcon: Icon(LucideIcons.search, size: 19, color: muted),
                 // Matn boʻlsa — tozalash tugmasi yumshoq paydo boʻladi.
@@ -722,7 +794,7 @@ class _MainContentState extends State<MainContent> {
           Obx(
             () => _FilterButton(
               activeCount: _activeFilterCount,
-              onTap: () => _showFilterDialog(context),
+              onTap: () => _showFilterDialog(this.context),
             ),
           ),
         ],
@@ -799,9 +871,16 @@ class _MainContentState extends State<MainContent> {
       });
     }
     if (funcController.categories.isEmpty) {
-      apiController.fetchCategories().then((categories) {
-        funcController.categories.assignAll(categories);
-      });
+      apiController
+          .fetchCategories(
+            categoryType:
+                _serviceSearchSelected
+                    ? 'SERVICE'
+                    : funcController.mainFeedFilter.value == 'ALL'
+                    ? null
+                    : 'JOB',
+          )
+          .then(_setFilterCategories);
     }
 
     // Markazdagi oyna oʻrniga pastdan chiqadigan varaq: bosh barmoq
@@ -886,6 +965,57 @@ class _MainContentState extends State<MainContent> {
                                   child: _buildDistrictDropdown(),
                                 ),
                       ),
+                      const SizedBox(height: 12),
+                      Builder(
+                        builder: (context) {
+                          final extras = _extraFilterSpecialties;
+                          final specialtyId =
+                              extras.entries
+                                  .where(
+                                    (entry) =>
+                                        entry.value == _specialtyQuery.value,
+                                  )
+                                  .firstOrNull
+                                  ?.key;
+                          return _buildDropdown<int>(
+                            label: 'Kategoriya',
+                            value:
+                                funcController.selectedCategory.value ??
+                                specialtyId,
+                            items: [
+                              const DropdownMenuItem<int>(
+                                value: -1,
+                                child: Text('Barcha kategoriyalar'),
+                              ),
+                              ...funcController.categories.map(
+                                (category) => DropdownMenuItem<int>(
+                                  value: category['id'] as int,
+                                  child: Text(
+                                    '${category['title']}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                              ...extras.entries.map(
+                                (entry) => DropdownMenuItem<int>(
+                                  value: entry.key,
+                                  child: Text(
+                                    entry.value,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            onChanged: (value) {
+                              _specialtyQuery.value = extras[value];
+                              funcController.selectedCategory.value =
+                                  value != null && value > 0 ? value : null;
+                            },
+                          );
+                        },
+                      ),
                       const SizedBox(height: 26),
                       AppSectionLabel(
                         text: (_serviceSearchSelected ? 'Narx' : 'Maosh').tr,
@@ -934,34 +1064,37 @@ class _MainContentState extends State<MainContent> {
                           ],
                         ),
                       ] else ...[
-                        AppSectionLabel(text: 'Ish va bandlik turi'.tr),
+                        AppSectionLabel(text: 'Ish turi va jadvali'.tr),
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            for (final (value, label, isEmployment)
-                                in _workTypes)
+                            for (final (value, label, isSchedule) in _workTypes)
                               _ChoicePill(
                                 label: label.tr,
                                 selected:
-                                    isEmployment
+                                    isSchedule
                                         ? funcController.employmentType.value ==
                                             value
                                         : funcController.jobType.value == value,
                                 onTap: () {
-                                  if (isEmployment) {
-                                    final selected =
-                                        funcController.employmentType.value ==
-                                        value;
-                                    funcController.jobType.value = null;
-                                    funcController.employmentType.value =
-                                        selected ? null : value;
-                                  } else {
-                                    final selected =
-                                        funcController.jobType.value == value;
-                                    funcController.employmentType.value = null;
-                                    funcController.jobType.value =
-                                        selected ? null : value;
+                                  final selected =
+                                      isSchedule
+                                          ? funcController
+                                                  .employmentType
+                                                  .value ==
+                                              value
+                                          : funcController.jobType.value ==
+                                              value;
+                                  funcController.jobType.value = null;
+                                  funcController.employmentType.value = null;
+                                  if (!selected) {
+                                    if (isSchedule) {
+                                      funcController.employmentType.value =
+                                          value;
+                                    } else {
+                                      funcController.jobType.value = value;
+                                    }
                                   }
                                 },
                               ),
@@ -992,10 +1125,14 @@ class _MainContentState extends State<MainContent> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: AppButton(
+                      flex: 2,
+                      child: PremiumButton(
                         label: 'Tozalash'.tr,
+                        kind: PremiumButtonKind.secondary,
+                        singleLine: true,
                         onPressed: () {
                           funcController.clearFilters();
+                          _specialtyQuery.value = null;
                           _reloadFromStart();
                           Navigator.of(context).pop();
                         },
@@ -1003,11 +1140,11 @@ class _MainContentState extends State<MainContent> {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      flex: 2,
+                      flex: 3,
                       child: Obx(
-                        () => AppButton(
+                        () => PremiumButton(
                           label: "Qo'llash".tr,
-                          filled: true,
+                          icon: LucideIcons.check,
                           loading: _applyingFilters.value,
                           onPressed: () async {
                             if (_applyingFilters.value) return;
@@ -1042,14 +1179,12 @@ class _MainContentState extends State<MainContent> {
           value: -1,
           child: Text('Butun O‘zbekiston'),
         ),
-        ...funcController.regions
-            .map(
-              (region) => DropdownMenuItem<int>(
-                value: region['id'] as int,
-                child: Text(region['name'].toString(), maxLines: 1),
-              ),
-            )
-            .toList(),
+        ...funcController.regions.map(
+          (region) => DropdownMenuItem<int>(
+            value: region['id'] as int,
+            child: Text(region['name'].toString(), maxLines: 1),
+          ),
+        ),
       ],
       onChanged: (value) async {
         if (value != null) {
@@ -1080,14 +1215,12 @@ class _MainContentState extends State<MainContent> {
           value: -1,
           child: Text('Butun viloyat bo‘ylab'),
         ),
-        ...funcController.districts
-            .map(
-              (district) => DropdownMenuItem<int>(
-                value: district['id'] as int,
-                child: Text(district['name'].toString(), maxLines: 1),
-              ),
-            )
-            .toList(),
+        ...funcController.districts.map(
+          (district) => DropdownMenuItem<int>(
+            value: district['id'] as int,
+            child: Text(district['name'].toString(), maxLines: 1),
+          ),
+        ),
       ],
       onChanged: (value) {
         if (value != null) {
@@ -1326,8 +1459,7 @@ class _HomeTypeCard extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(15),
           child: Container(
-            height: 116,
-            padding: const EdgeInsets.fromLTRB(4, 10, 4, 7),
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(15),
               border: Border.all(
@@ -1336,37 +1468,38 @@ class _HomeTypeCard extends StatelessWidget {
               ),
             ),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 39,
-                  height: 39,
+                  width: 35,
+                  height: 35,
                   decoration: BoxDecoration(
                     color: accent.withValues(alpha: .12),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Icon(icon, size: 22, color: accent),
+                  child: Icon(icon, size: 20, color: accent),
                 ),
-                const SizedBox(height: 7),
+                const SizedBox(height: 5),
                 Text(
                   label.tr,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 12,
                     height: 1.1,
                     fontWeight: FontWeight.w800,
                     color: colors.onSurface,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
                   subtitle.tr,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 9.5,
                     height: 1.12,
                     color: colors.onSurface.withValues(alpha: .56),
                   ),

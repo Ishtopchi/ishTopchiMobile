@@ -12,6 +12,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:mask_text_input_formatter/mask_text_input_formatter.dart';
 import '../../../core/utils/breakpoints.dart';
 import '../../../common/widgets/app_ui.dart';
+import '../../../common/widgets/premium_components.dart';
 import '../../../common/widgets/map_attribution.dart';
 import '../../../common/widgets/not_logged.dart';
 import '../../../common/widgets/success_notification.dart';
@@ -153,7 +154,6 @@ class _AdPostingScreenState extends State<AdPostingScreen>
   final _formKey = GlobalKey<FormState>();
   final _scrollController = ScrollController();
   final _jobTypeFieldKey = GlobalKey<FormFieldState>();
-  final _employmentTypeFieldKey = GlobalKey<FormFieldState>();
 
   // Har bir maydon uchun GlobalKey
   final _titleFieldKey = GlobalKey<FormFieldState>();
@@ -177,6 +177,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
   int _mapTileAttempt = 0;
   String? _reviewError;
   late String _selectedAdKind;
+  String? _openedAdKind;
   Timer? _draftTimer;
   String? _lastDraftSnapshot;
 
@@ -188,10 +189,20 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     controller.emailController.text,
     controller.salaryFromController.text,
     controller.salaryToController.text,
+    controller.selectedJobType.value,
+    controller.selectedEmploymentType.value,
     controller.selectedRegionId.value,
     controller.selectedDistrictId.value,
     controller.selectedCategory.value,
     controller.selectedImage.value?.path,
+    controller.servicePriceType.value,
+    controller.serviceRadiusController.text,
+    controller.serviceExperienceController.text,
+    controller.serviceWorkHoursController.text,
+    controller.locationTitleController.text,
+    controller.latitudeController.text,
+    controller.longitudeController.text,
+    controller.otherSpecialtyController.text,
   ].join('|');
 
   Future<void> _autoSaveDraft() async {
@@ -241,6 +252,36 @@ class _AdPostingScreenState extends State<AdPostingScreen>
   bool get _isDailyAd => _selectedAdKind == 'DAILY';
   bool get _isServiceAd => _selectedAdKind == 'SERVICE';
 
+  String get _jobFormTitle => switch (controller.selectedJobType.value) {
+    'DAILY' => 'Kunlik ish ma’lumotlari',
+    'REMOTE' => 'Masofaviy ish ma’lumotlari',
+    'TEMPORARY' => 'Vaqtinchalik ish ma’lumotlari',
+    'PROJECT_BASED' => 'Loyiha ishi ma’lumotlari',
+    'INTERNSHIP' => 'Amaliyot ma’lumotlari',
+    _ => 'Doimiy ish ma’lumotlari',
+  };
+
+  String get _jobFormHelp => switch (controller.selectedJobType.value) {
+    'DAILY' =>
+      'Bajariladigan ish, kunlar soni, kunlik haq va ish vaqtini ko‘rsating.',
+    'REMOTE' => 'Masofadan bajariladigan vazifalar, muddat va to‘lovni yozing.',
+    'TEMPORARY' => 'Ish muddati, vazifalar va vaqtinchalik shartlarni yozing.',
+    'PROJECT_BASED' =>
+      'Loyiha vazifalari, natija va topshirish muddatini yozing.',
+    'INTERNSHIP' =>
+      'Amaliyot davomiyligi, vazifalar va ustozlik shartlarini yozing.',
+    _ => 'Vazifalar, talablar va ish sharoitlarini yozing.',
+  };
+
+  String get _jobTitleHint => switch (controller.selectedJobType.value) {
+    'DAILY' => 'Masalan: 3 kunga yuk tashuvchi kerak',
+    'REMOTE' => 'Masalan: Masofaviy grafik dizayner kerak',
+    'TEMPORARY' => 'Masalan: 2 oyga sotuvchi kerak',
+    'PROJECT_BASED' => 'Masalan: Veb-sayt yaratish loyihasi',
+    'INTERNSHIP' => 'Masalan: Dasturchi amaliyotchisi kerak',
+    _ => 'Masalan: Tajribali sotuvchi kerak',
+  };
+
   final List<Map<String, String>> employmentTypes = [
     {'value': '', 'title': 'Tanlang'.tr},
     {'value': 'FULL_TIME', 'title': 'To‘liq stavka'.tr},
@@ -248,6 +289,24 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     {'value': 'SHIFT_BASED', 'title': 'Smenali ish jadvali'.tr},
     {'value': 'FLEXIBLE', 'title': 'Moslashuvchan ish vaqti'.tr},
     {'value': 'REGULAR_SCHEDULE', 'title': 'Doimiy ish jadvali'.tr},
+  ];
+
+  String get _combinedWorkValue {
+    final schedule = controller.selectedEmploymentType.value;
+    final job = controller.selectedJobType.value;
+    if (job == 'FULL_TIME' && schedule.isNotEmpty && schedule != 'FULL_TIME') {
+      return 'SCHEDULE_$schedule';
+    }
+    return job;
+  }
+
+  List<Map<String, String>> get _combinedWorkOptions => [
+    ...jobTypes,
+    for (final item in employmentTypes)
+      if (item['value'] != null &&
+          item['value']!.isNotEmpty &&
+          item['value'] != 'FULL_TIME')
+        {'value': 'SCHEDULE_${item['value']}', 'title': item['title']!},
   ];
 
   String? _validatePhone(String? value) {
@@ -264,6 +323,38 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     return null;
   }
 
+  String? _validatePriceFrom(String? value) {
+    final digits = salaryDigits(value ?? '');
+    if (digits.isEmpty) {
+      return _isServiceAd && controller.servicePriceType.value == 'FIXED'
+          ? 'Narxni kiriting'
+          : null;
+    }
+    final amount = int.tryParse(digits);
+    if (amount == null || amount <= 0) return 'Musbat narx kiriting';
+    return null;
+  }
+
+  String? _validatePriceTo(String? value) {
+    final digits = salaryDigits(value ?? '');
+    if (digits.isEmpty) return null;
+    final amount = int.tryParse(digits);
+    if (amount == null || amount <= 0) return 'Musbat narx kiriting';
+    final from = int.tryParse(
+      salaryDigits(controller.salaryFromController.text),
+    );
+    if (from != null && amount < from)
+      return 'Yuqori narx pastki narxdan kam bo‘lmasin';
+    return null;
+  }
+
+  String? _validateEmail(String? value) {
+    if (value == null || value.trim().isEmpty) return null;
+    return RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value.trim())
+        ? null
+        : 'Email manzilini tekshiring';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -274,7 +365,9 @@ class _AdPostingScreenState extends State<AdPostingScreen>
       mapController: controller.mapController,
       vsync: this,
     );
-    controller.phoneNumberController.text = '+998 ';
+    if (controller.phoneNumberController.text.isEmpty) {
+      controller.phoneNumberController.text = '+998 ';
+    }
     _draftTimer = Timer.periodic(
       const Duration(seconds: 20),
       (_) => unawaited(_autoSaveDraft()),
@@ -339,7 +432,6 @@ class _AdPostingScreenState extends State<AdPostingScreen>
       _regionFieldKey,
       _districtFieldKey,
       _jobTypeFieldKey,
-      _employmentTypeFieldKey,
       _locationTitleFieldKey,
       _locationFieldKey,
       _phoneFieldKey,
@@ -361,10 +453,22 @@ class _AdPostingScreenState extends State<AdPostingScreen>
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      top: false,
-      child: AppContentWidth(child: _buildBody(context)),
+  Widget build(BuildContext context) => PopScope(
+    canPop: _step == 0,
+    onPopInvokedWithResult: (didPop, _) {
+      if (didPop || _step == 0) return;
+      setState(() {
+        controller.isMapReady.value = false;
+        _step--;
+      });
+      unawaited(_autoSaveDraft());
+    },
+    child: Scaffold(
+      resizeToAvoidBottomInset: true,
+      body: SafeArea(
+        top: false,
+        child: AppContentWidth(child: _buildBody(context)),
+      ),
     ),
   );
 
@@ -397,10 +501,9 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                   ),
                 ),
               if (_step == 0)
-                AppButton(
+                PremiumButton(
                   label: 'Davom etish'.tr,
-                  leading: const Icon(LucideIcons.arrowRight),
-                  filled: true,
+                  icon: LucideIcons.arrowRight,
                   loading: _openingForm,
                   onPressed: _openingForm ? null : () => _openForm(),
                 )
@@ -431,24 +534,14 @@ class _AdPostingScreenState extends State<AdPostingScreen>
           SizedBox(height: AppDimensions.paddingMedium),
           AppSectionLabel(
             text:
-                (_isServiceAd
-                        ? 'Xizmat e’loni ma’lumotlari'
-                        : _isRemoteAd
-                        ? 'Masofaviy ish ma’lumotlari'
-                        : _isDailyAd
-                        ? 'Kunlik ish ma’lumotlari'
-                        : 'Asosiy ma’lumotlar va talablar')
+                (_isServiceAd ? 'Xizmat e’loni ma’lumotlari' : _jobFormTitle)
                     .tr,
           ),
           SizedBox(height: AppDimensions.paddingSmall),
           Text(
             (_isServiceAd
                     ? 'Xizmat turi, bajariladigan ishlar va xizmat hududini yozing.'
-                    : _isRemoteAd
-                    ? 'Loyiha vazifalari, muddat, masofadan ishlash shartlari va to‘lovni yozing.'
-                    : _isDailyAd
-                    ? 'Bajariladigan ish, kunlar soni, kunlik haq va ish vaqtini ko‘rsating.'
-                    : 'Tavsifda tajriba, vazifalar va ish sharoitlarini yozing.')
+                    : _jobFormHelp)
                 .tr,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
               color: Theme.of(
@@ -458,7 +551,10 @@ class _AdPostingScreenState extends State<AdPostingScreen>
           ),
           Align(
             alignment: Alignment.centerRight,
-            child: TextButton.icon(
+            child: PremiumButton(
+              kind: PremiumButtonKind.save,
+              expand: false,
+              loading: _savingDraft,
               onPressed:
                   _savingDraft
                       ? null
@@ -481,8 +577,8 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                           if (mounted) setState(() => _savingDraft = false);
                         }
                       },
-              icon: const Icon(LucideIcons.save, size: 17),
-              label: Text('Qoralama saqlash'.tr),
+              icon: LucideIcons.save,
+              label: 'Qoralama saqlash'.tr,
             ),
           ),
           SizedBox(height: AppDimensions.paddingMedium),
@@ -492,13 +588,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
             context,
             controller.titleController,
             '${'E’lon sarlavhasi'.tr} *'.tr,
-            _isServiceAd
-                ? 'Masalan: Uy tozalash xizmati'.tr
-                : _isRemoteAd
-                ? 'Masalan: Masofaviy grafik dizayner kerak'.tr
-                : _isDailyAd
-                ? 'Masalan: 3 kunga yuk tashuvchi kerak'.tr
-                : 'Masalan: Shirkat nomi'.tr,
+            _isServiceAd ? 'Masalan: Uy tozalash xizmati'.tr : _jobTitleHint.tr,
             maxLines: 1,
             keyboardType: TextInputType.text,
             validator:
@@ -507,6 +597,10 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                         ? 'Sarlavha kiritilishi shart'.tr
                         : null,
             fieldKey: _titleFieldKey,
+            prefixIcon:
+                _isServiceAd
+                    ? LucideIcons.wrench
+                    : LucideIcons.briefcaseBusiness,
           ),
           SizedBox(height: AppDimensions.paddingMedium),
           _buildTextField(
@@ -514,19 +608,10 @@ class _AdPostingScreenState extends State<AdPostingScreen>
             controller.contentController,
             _isServiceAd
                 ? '${'Xizmat tavsifi'.tr} *'
-                : _isRemoteAd
-                ? '${'Loyiha va masofaviy ish tavsifi'.tr} *'
-                : _isDailyAd
-                ? '${'Kunlik ish tavsifi'.tr} *'
                 : '${'Tavsif, talablar va ish sharoitlari'.tr} *',
             _isServiceAd
                 ? 'Xizmat mazmuni, shartlari va hududini yozing'.tr
-                : _isRemoteAd
-                ? 'Vazifalar, topshirish muddati, aloqa va to‘lov tartibini yozing'
-                    .tr
-                : _isDailyAd
-                ? 'Kunlar soni, ish vaqti va kunlik to‘lovni yozing'.tr
-                : 'Vazifalar, talablar va ish sharoitlarini yozing'.tr,
+                : _jobFormHelp.tr,
             maxLines: 4,
             keyboardType: TextInputType.multiline,
             validator:
@@ -535,91 +620,117 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                         ? 'Tavsif kiritilishi shart'.tr
                         : null,
             fieldKey: _contentFieldKey,
+            prefixIcon: LucideIcons.fileText,
           ),
           SizedBox(height: AppDimensions.paddingMedium),
-          Row(
-            children: [
-              Expanded(
-                child: _buildTextField(
-                  context,
-                  controller.salaryFromController,
-                  _isServiceAd
-                      ? 'Narx (dan)'.tr
-                      : _isRemoteAd || _isDailyAd
-                      ? 'To‘lov (dan)'.tr
-                      : 'Oylik (dan)'.tr,
-                  '50000',
-                  maxLines: 1,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: const [SalaryInputFormatter()],
-                  fieldKey: _salaryFromFieldKey,
+          if (_isServiceAd) ...[
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: controller.servicePriceType.value,
+              decoration: InputDecoration(
+                labelText: 'Narx turi'.tr,
+                prefixIcon: const Icon(LucideIcons.wallet),
+              ),
+              items: [
+                DropdownMenuItem(
+                  value: 'NEGOTIABLE',
+                  child: Text('Kelishiladi'.tr),
                 ),
-              ),
-              SizedBox(width: AppDimensions.paddingMedium),
-              Expanded(
-                child: _buildTextField(
-                  context,
-                  controller.salaryToController,
-                  _isServiceAd
-                      ? 'Narx (gacha)'.tr
-                      : _isRemoteAd || _isDailyAd
-                      ? 'To‘lov (gacha)'.tr
-                      : 'Oylik (gacha)'.tr,
-                  '70000',
-                  maxLines: 1,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: const [SalaryInputFormatter()],
-                  fieldKey: _salaryToFieldKey,
+                DropdownMenuItem(
+                  value: 'FIXED',
+                  child: Text('Belgilangan narx'.tr),
                 ),
-              ),
-            ],
-          ),
-          SizedBox(height: AppDimensions.paddingMedium),
-          if (_selectedAdKind == 'SERVICE') ...[
-            Obx(
-              () => DropdownButtonFormField<String>(
-                value: controller.servicePriceType.value,
-                decoration: InputDecoration(labelText: 'Narx turi'.tr),
-                items: [
-                  DropdownMenuItem(
-                    value: 'NEGOTIABLE',
-                    child: Text('Kelishiladi'.tr),
-                  ),
-                  DropdownMenuItem(
-                    value: 'FIXED',
-                    child: Text('Qat’iy narx'.tr),
-                  ),
-                ],
-                onChanged: (value) {
-                  if (value != null) controller.servicePriceType.value = value;
-                },
-              ),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => controller.servicePriceType.value = value);
+                }
+              },
             ),
             SizedBox(height: AppDimensions.paddingMedium),
+          ],
+          if (!_isServiceAd || controller.servicePriceType.value == 'FIXED')
+            AppSectionLabel(
+              text:
+                  _isServiceAd
+                      ? 'Narx oralig‘i'
+                      : _isRemoteAd || _isDailyAd
+                      ? 'To‘lov oralig‘i'
+                      : 'Oylik oralig‘i',
+            ),
+          if (!_isServiceAd || controller.servicePriceType.value == 'FIXED')
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: _buildTextField(
                     context,
-                    controller.serviceRadiusController,
-                    'Xizmat masofasi (km)'.tr,
-                    'Masalan, 20'.tr,
+                    controller.salaryFromController,
+                    'Dan'.tr,
+                    '50000',
                     maxLines: 1,
                     keyboardType: TextInputType.number,
+                    inputFormatters: const [SalaryInputFormatter()],
+                    fieldKey: _salaryFromFieldKey,
+                    validator: _validatePriceFrom,
                   ),
                 ),
-                SizedBox(width: AppDimensions.paddingMedium),
+                const SizedBox(width: 8),
                 Expanded(
                   child: _buildTextField(
                     context,
-                    controller.serviceExperienceController,
-                    'Tajriba (yil)'.tr,
-                    'Masalan, 5'.tr,
+                    controller.salaryToController,
+                    'Gacha'.tr,
+                    '70000',
                     maxLines: 1,
                     keyboardType: TextInputType.number,
+                    inputFormatters: const [SalaryInputFormatter()],
+                    fieldKey: _salaryToFieldKey,
+                    validator: _validatePriceTo,
                   ),
                 ),
               ],
+            ),
+          SizedBox(height: AppDimensions.paddingMedium),
+          if (_selectedAdKind == 'SERVICE') ...[
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final fieldWidth =
+                    constraints.maxWidth < 390
+                        ? constraints.maxWidth
+                        : (constraints.maxWidth - AppDimensions.paddingMedium) /
+                            2;
+                return Wrap(
+                  spacing: AppDimensions.paddingMedium,
+                  runSpacing: AppDimensions.paddingMedium,
+                  children: [
+                    SizedBox(
+                      width: fieldWidth,
+                      child: _buildTextField(
+                        context,
+                        controller.serviceRadiusController,
+                        'Xizmat masofasi (km)'.tr,
+                        'Masalan, 20'.tr,
+                        maxLines: 1,
+                        keyboardType: TextInputType.number,
+                        prefixIcon: LucideIcons.route,
+                      ),
+                    ),
+                    SizedBox(
+                      width: fieldWidth,
+                      child: _buildTextField(
+                        context,
+                        controller.serviceExperienceController,
+                        'Tajriba (yil)'.tr,
+                        'Masalan, 5'.tr,
+                        maxLines: 1,
+                        keyboardType: TextInputType.number,
+                        prefixIcon: LucideIcons.award,
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
             SizedBox(height: AppDimensions.paddingMedium),
             _buildTextField(
@@ -628,6 +739,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
               'Ish vaqti'.tr,
               'Masalan, 09:00–18:00'.tr,
               maxLines: 1,
+              prefixIcon: LucideIcons.clock,
             ),
             SizedBox(height: AppDimensions.paddingMedium),
           ],
@@ -673,6 +785,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                             ? 'Mutaxassislik nomini kiriting'.tr
                             : null,
                 fieldKey: _otherSpecialtyFieldKey,
+                prefixIcon: LucideIcons.tag,
               ),
             );
           }),
@@ -736,61 +849,78 @@ class _AdPostingScreenState extends State<AdPostingScreen>
             keyboardType: TextInputType.text,
             fieldKey: _locationTitleFieldKey,
             textInputAction: TextInputAction.next,
+            prefixIcon: LucideIcons.mapPin,
           ),
           SizedBox(height: AppDimensions.paddingMedium),
-          if (_selectedAdKind == 'JOB')
-            _buildDropdownJobType<String>(
-              context,
-              'Ish turi'.tr,
-              jobTypes,
-              controller.selectedJobType,
-              LucideIcons.briefcase,
-              (value) => controller.selectedJobType.value = value ?? '',
-              fieldKey: _jobTypeFieldKey,
-            ),
-          if (_isDailyAd || _isRemoteAd) ...[
-            Card(
-              child: ListTile(
-                leading: Icon(
-                  _isDailyAd ? LucideIcons.calendarDays : LucideIcons.laptop,
-                ),
-                title: Text(
-                  _isDailyAd
-                      ? 'Kunlik ish e’loni'.tr
-                      : 'Masofaviy ish e’loni'.tr,
-                ),
-                subtitle: Text(
-                  _isDailyAd
-                      ? 'Ish turi “Kunlik” qilib belgilandi.'.tr
-                      : 'Ish turi “Masofaviy” qilib belgilandi.'.tr,
+          if (!_isServiceAd)
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant,
                 ),
               ),
-            ),
-            if (_isRemoteAd || _isDailyAd) ...[
-              SizedBox(height: AppDimensions.paddingMedium),
-              _buildDropdownJobType<String>(
-                context,
-                _isRemoteAd
-                    ? 'Masofaviy ish jadvali'.tr
-                    : 'Ish davomiyligi yoki jadvali'.tr,
-                employmentTypes,
-                controller.selectedEmploymentType,
-                LucideIcons.clock,
-                (value) =>
-                    controller.selectedEmploymentType.value = value ?? '',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AppSectionLabel(text: 'Ish turi va jadvali'),
+                  const SizedBox(height: 10),
+                  if (_selectedAdKind == 'JOB')
+                    _buildDropdownJobType<String>(
+                      context,
+                      'Ish turi va jadvali'.tr,
+                      _combinedWorkOptions,
+                      Rx<String?>(_combinedWorkValue),
+                      LucideIcons.briefcase,
+                      (value) => setState(() {
+                        if (value != null && value.startsWith('SCHEDULE_')) {
+                          controller.selectedJobType.value = 'FULL_TIME';
+                          controller.selectedEmploymentType.value = value
+                              .substring('SCHEDULE_'.length);
+                        } else {
+                          controller.selectedJobType.value = value ?? '';
+                          controller.selectedEmploymentType.value =
+                              value == 'FULL_TIME' ? 'FULL_TIME' : '';
+                        }
+                      }),
+                      fieldKey: _jobTypeFieldKey,
+                      validator:
+                          (value) =>
+                              value == null || value.isEmpty
+                                  ? 'Ish turini tanlang'
+                                  : null,
+                    )
+                  else
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        _isDailyAd
+                            ? LucideIcons.calendarDays
+                            : LucideIcons.laptop,
+                      ),
+                      title: Text(
+                        _isDailyAd
+                            ? 'Kunlik ish e’loni'.tr
+                            : 'Masofaviy ish e’loni'.tr,
+                      ),
+                    ),
+                  if (_selectedAdKind != 'JOB') ...[
+                    const SizedBox(height: 12),
+                    _buildDropdownJobType<String>(
+                      context,
+                      'Ish jadvali'.tr,
+                      employmentTypes,
+                      controller.selectedEmploymentType,
+                      LucideIcons.clock,
+                      (value) =>
+                          controller.selectedEmploymentType.value = value ?? '',
+                    ),
+                  ],
+                ],
               ),
-            ],
-          ],
-          /*SizedBox(height: AppDimensions.paddingMedium),
-            _buildDropdownJobType<String>(
-              context,
-              'Bandlik turi'.tr,
-              employmentTypes,
-              controller.selectedEmploymentType,
-              LucideIcons.clock,
-              (value) => controller.selectedEmploymentType.value = value ?? '',
-              fieldKey: _employmentTypeFieldKey,
-            ),*/
+            ),
           SizedBox(height: AppDimensions.paddingMedium),
           _buildMapPicker(context),
           SizedBox(height: AppDimensions.paddingMedium),
@@ -805,6 +935,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
             validator: _validatePhone,
             fieldKey: _phoneFieldKey,
             textInputAction: TextInputAction.next,
+            prefixIcon: LucideIcons.phone,
           ),
           SizedBox(height: AppDimensions.paddingMedium),
           _buildTextField(
@@ -815,6 +946,8 @@ class _AdPostingScreenState extends State<AdPostingScreen>
             maxLines: 1,
             keyboardType: TextInputType.emailAddress,
             fieldKey: _emailFieldKey,
+            validator: _validateEmail,
+            prefixIcon: LucideIcons.mail,
           ),
         ],
       ),
@@ -996,18 +1129,25 @@ class _AdPostingScreenState extends State<AdPostingScreen>
           TextEditingValue(text: controller.phoneNumberController.text),
         );
         controller.phoneNumberController.value = formatted;
+        _openedAdKind = kind;
       } else {
+        final sameKind = _openedAdKind == _selectedAdKind;
         controller.selectedPostType.value = _isServiceAd ? 'SERVICE' : 'JOB';
-        controller.selectedJobType.value = switch (_selectedAdKind) {
-          'SERVICE' => '',
-          'DAILY' => 'DAILY',
-          'REMOTE' => 'REMOTE',
-          _ => 'FULL_TIME',
-        };
-        await controller.loadCategories(
-          categoryType: controller.selectedPostType.value,
-          jobKind: _selectedAdKind,
-        );
+        if (!sameKind) {
+          controller.selectedJobType.value = switch (_selectedAdKind) {
+            'SERVICE' => '',
+            'DAILY' => 'DAILY',
+            'REMOTE' => 'REMOTE',
+            _ => 'FULL_TIME',
+          };
+          controller.selectedEmploymentType.value = '';
+          controller.otherSpecialtyController.clear();
+          await controller.loadCategories(
+            categoryType: controller.selectedPostType.value,
+            jobKind: _selectedAdKind,
+          );
+          _openedAdKind = _selectedAdKind;
+        }
       }
       if (mounted) {
         setState(() {
@@ -1103,10 +1243,26 @@ class _AdPostingScreenState extends State<AdPostingScreen>
         break;
       }
     }
-    final salary = [
-      controller.salaryFromController.text,
-      controller.salaryToController.text,
-    ].where((value) => value.isNotEmpty).join(' – ');
+    final salary =
+        _isServiceAd && controller.servicePriceType.value == 'NEGOTIABLE'
+            ? ''
+            : [
+              controller.salaryFromController.text,
+              controller.salaryToController.text,
+            ].where((value) => value.isNotEmpty).join(' – ');
+    final selectedJobLabel =
+        jobTypes
+            .where((item) => item['value'] == controller.selectedJobType.value)
+            .map((item) => item['title'])
+            .firstOrNull;
+    final selectedScheduleLabel =
+        employmentTypes
+            .where(
+              (item) =>
+                  item['value'] == controller.selectedEmploymentType.value,
+            )
+            .map((item) => item['title'])
+            .firstOrNull;
     final qualityTips = <String>[
       if (controller.titleController.text.trim().length < 15)
         'Sarlavhani aniqroq yozing (kamida 15 belgi).',
@@ -1157,7 +1313,9 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                       Row(
                         children: [
                           Icon(
-                            LucideIcons.briefcaseBusiness,
+                            _isServiceAd
+                                ? LucideIcons.wrench
+                                : LucideIcons.briefcaseBusiness,
                             color: colors.primary,
                           ),
                           const SizedBox(width: 9),
@@ -1182,6 +1340,24 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                           icon: LucideIcons.mapPin,
                           text: districtName,
                         ),
+                      if (!_isServiceAd && selectedJobLabel != null)
+                        _ReviewLine(
+                          icon: LucideIcons.briefcase,
+                          text: selectedJobLabel,
+                        ),
+                      if (!_isServiceAd &&
+                          controller.selectedEmploymentType.value.isNotEmpty &&
+                          selectedScheduleLabel != null)
+                        _ReviewLine(
+                          icon: LucideIcons.clock,
+                          text: selectedScheduleLabel,
+                        ),
+                      if (_isServiceAd &&
+                          controller.servicePriceType.value == 'NEGOTIABLE')
+                        const _ReviewLine(
+                          icon: LucideIcons.wallet,
+                          text: 'Narx kelishiladi',
+                        ),
                       if (salary.isNotEmpty)
                         _ReviewLine(
                           icon: LucideIcons.banknote,
@@ -1196,6 +1372,15 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                         _ReviewLine(
                           icon: LucideIcons.phone,
                           text: controller.phoneNumberController.text,
+                        ),
+                      if (_isServiceAd &&
+                          controller.serviceWorkHoursController.text
+                              .trim()
+                              .isNotEmpty)
+                        _ReviewLine(
+                          icon: LucideIcons.clock,
+                          text:
+                              controller.serviceWorkHoursController.text.trim(),
                         ),
                       const Divider(height: 24),
                       Text(
@@ -1265,20 +1450,21 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                   ],
                   Row(
                     children: [
-                      OutlinedButton.icon(
+                      PremiumButton(
+                        kind: PremiumButtonKind.secondary,
+                        expand: false,
                         onPressed:
                             controller.isSubmitting.value
                                 ? null
                                 : () => setState(() => _step = 1),
-                        icon: const Icon(LucideIcons.arrowLeft),
-                        label: Text('Ortga'.tr),
+                        icon: LucideIcons.arrowLeft,
+                        label: 'Ortga'.tr,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: AppButton(
+                        child: PremiumButton(
                           label: 'E’lonni joylash'.tr,
-                          leading: const Icon(LucideIcons.send),
-                          filled: true,
+                          icon: LucideIcons.send,
                           loading: controller.isSubmitting.value,
                           onPressed:
                               controller.isSubmitting.value
@@ -1444,6 +1630,20 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     children: [
       AppSectionLabel(text: '${'Joylashuvni tanlang'.tr} *'),
       SizedBox(height: AppDimensions.paddingSmall),
+      SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          onPressed: _chooseCurrentLocation,
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.primaryNavy,
+            foregroundColor: Colors.white,
+            minimumSize: const Size.fromHeight(46),
+          ),
+          icon: const Icon(LucideIcons.locate, size: 18),
+          label: Text('Turgan joyimni belgilash'.tr),
+        ),
+      ),
+      SizedBox(height: AppDimensions.paddingSmall),
       if (_mapTilesUnavailable)
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -1583,32 +1783,21 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                   icon: LucideIcons.minus,
                   onPressed: () => controller.zoomOut(_moveMap),
                 ),
+                SizedBox(height: AppDimensions.paddingSmall),
+                _MapControl(
+                  icon: LucideIcons.locate,
+                  accent: true,
+                  tooltip: 'Joriy joylashuvni aniqlash'.tr,
+                  onPressed: _chooseCurrentLocation,
+                ),
               ],
-            ),
-          ),
-          Positioned(
-            right: AppDimensions.paddingSmall,
-            bottom: AppDimensions.paddingSmall,
-            child: _MapControl(
-              icon: LucideIcons.locate,
-              accent: true,
-              tooltip: 'Joriy joylashuvni aniqlash'.tr,
-              onPressed: _chooseCurrentLocation,
             ),
           ),
         ],
       ),
-      Wrap(
-        spacing: 8,
-        children: [
-          TextButton.icon(
-            onPressed: _chooseCurrentLocation,
-            icon: const Icon(LucideIcons.locate),
-            label: Text('Joriy joylashuv'.tr),
-          ),
-          const SizedBox(width: 8),
-          Text('Xaritaga bosib joyni belgilang'),
-        ],
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text('Xaritaga bosib joyni belgilang'.tr),
       ),
     ],
   );
@@ -1633,6 +1822,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     List<TextInputFormatter>? inputFormatters,
     GlobalKey<FormFieldState>? fieldKey,
     TextInputAction? textInputAction,
+    IconData? prefixIcon,
     // Bezak mavzudagi `inputDecorationTheme` dan keladi.
   }) => TextFormField(
     key: fieldKey,
@@ -1653,7 +1843,11 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     style: Theme.of(context).textTheme.bodyMedium,
     validator: validator,
     textInputAction: textInputAction,
-    decoration: InputDecoration(labelText: label, hintText: hint),
+    decoration: InputDecoration(
+      labelText: label,
+      hintText: hint,
+      prefixIcon: prefixIcon == null ? null : Icon(prefixIcon, size: 19),
+    ),
   );
 
   Widget _buildDropdownField<T>(
@@ -1721,10 +1915,9 @@ class _AdPostingScreenState extends State<AdPostingScreen>
   /// Ilgari qizil edi — qizil ilovada xato va oʻchirish uchun ishlatiladi.
   /// Asosiy harakat uchun brend rangi toʻgʻriroq.
   Widget _buildSubmitButton(BuildContext context) => Obx(
-    () => AppButton(
+    () => PremiumButton(
       label: 'Ko‘rib chiqish'.tr,
-      leading: const Icon(LucideIcons.arrowRight),
-      filled: true,
+      icon: LucideIcons.arrowRight,
       loading: controller.isSubmitting.value,
       onPressed:
           controller.isSubmitting.value

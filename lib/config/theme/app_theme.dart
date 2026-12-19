@@ -45,9 +45,10 @@ class AppTheme {
       primary: isDark ? AppColors.midBlue : AppColors.lightPrimary,
       onPrimary: isDark ? AppColors.white : AppColors.white,
       secondary: isDark ? AppColors.lightBlue : AppColors.lightSecondary,
+      tertiary: isDark ? AppColors.midBlue : AppColors.accentBlue,
       outline: isDark ? AppColors.lightBlue : AppColors.lightSecondary,
       outlineVariant: isDark ? AppColors.darkDivider : AppColors.lightDivider,
-      error: AppColors.red,
+      error: isDark ? const Color(0xFFE5484D) : AppColors.error,
     );
 
     final onSurface = colors.onSurface;

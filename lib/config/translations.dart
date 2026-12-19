@@ -380,7 +380,7 @@ class AppTranslations extends Translations {
       'Ish va xizmatlarni toping': 'Ish va xizmatlarni toping',
       'E’lon egasi bilan bevosita bog‘laning':
           'E’lon egasi bilan bevosita bog‘laning',
-      'Kasb yoki xizmatni qidiring': 'Kasb yoki xizmatni qidiring',
+      'Ish va xizmat qidirish': 'Ish va xizmat qidirish',
       'Barchasi': 'Barchasi',
       'Ishlar': 'Ishlar',
       'Ish e’lonlari': 'Ish e’lonlari',
@@ -764,7 +764,7 @@ class AppTranslations extends Translations {
       'Ish va xizmatlarni toping': 'Иш ва хизматларни топинг',
       'E’lon egasi bilan bevosita bog‘laning':
           'Эълон эгаси билан бевосита боғланинг',
-      'Kasb yoki xizmatni qidiring': 'Касб ёки хизматни қидиринг',
+      'Ish va xizmat qidirish': 'Иш ва хизмат қидириш',
       'Barchasi': 'Барчаси',
       'Ishlar': 'Ишлар',
       'Ish e’lonlari': 'Иш эълонлари',
@@ -1144,7 +1144,7 @@ class AppTranslations extends Translations {
       'Ish va xizmatlarni toping': 'Find jobs and services',
       'E’lon egasi bilan bevosita bog‘laning':
           'Contact the advertiser directly',
-      'Kasb yoki xizmatni qidiring': 'Search jobs or services',
+      'Ish va xizmat qidirish': 'Search jobs and services',
       'Barchasi': 'All',
       'Ishlar': 'Jobs',
       'Ish e’lonlari': 'Job listings',
@@ -1529,7 +1529,7 @@ class AppTranslations extends Translations {
       'Ish va xizmatlarni toping': 'Найдите работу и услуги',
       'E’lon egasi bilan bevosita bog‘laning':
           'Свяжитесь с автором объявления напрямую',
-      'Kasb yoki xizmatni qidiring': 'Поиск работы или услуг',
+      'Ish va xizmat qidirish': 'Поиск работы и услуг',
       'Barchasi': 'Все',
       'Ishlar': 'Работа',
       'Ish e’lonlari': 'Вакансии',

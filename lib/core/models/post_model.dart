@@ -57,6 +57,10 @@ class Data implements PostInterface {
   String? postType;
   @override
   String? serviceAvailability;
+  @override
+  String? servicePriceType;
+  @override
+  String? serviceWorkHours;
   int? serviceExperienceYears;
   String? serviceCustomCategory;
   String? serviceScope;
@@ -115,6 +119,8 @@ class Data implements PostInterface {
     employmentType = json['employment_type'];
     postType = json['post_type'] ?? 'JOB';
     serviceAvailability = json['service_availability'];
+    servicePriceType = json['service_price_type'];
+    serviceWorkHours = json['service_work_hours'];
     serviceExperienceYears = json['service_experience_years'];
     serviceCustomCategory = json['service_custom_category'];
     serviceScope = json['service_scope'];
@@ -151,6 +157,8 @@ class Data implements PostInterface {
     data['employment_type'] = employmentType;
     data['post_type'] = postType;
     data['service_availability'] = serviceAvailability;
+    data['service_price_type'] = servicePriceType;
+    data['service_work_hours'] = serviceWorkHours;
     data['service_scope'] = serviceScope;
     data['service_region_id'] = serviceRegionId;
     data['created_at'] = createdAt;
@@ -390,6 +398,8 @@ abstract class PostInterface {
   String? get employmentType;
   String? get postType;
   String? get serviceAvailability;
+  String? get servicePriceType;
+  String? get serviceWorkHours;
   String? get createdAt;
   String? get updatedAt;
   User? get user;

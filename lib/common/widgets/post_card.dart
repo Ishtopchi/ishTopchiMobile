@@ -6,6 +6,8 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../config/theme/app_theme.dart';
+import '../../config/theme/app_colors.dart';
+import 'premium_components.dart';
 import '../../core/utils/breakpoints.dart';
 import '../../core/utils/salary_format.dart';
 import '../../core/models/me_post_model.dart';
@@ -29,22 +31,22 @@ class PostCard extends StatelessWidget {
   const PostCard({super.key, required this.post, required this.mePost});
 
   /// Surat nisbati katak koʻrinishida.
-  static const double _mediaAspectRatio = 16 / 10;
+  static const double _mediaAspectRatio = 16 / 9;
 
   /// Roʻyxat koʻrinishidagi kvadrat suratning oʻlchami.
   static const double _thumbSize = 88;
 
   // Kartadagi qatʼiy oʻlchamlar. Ular kartani chizishda ham, katak
   // balandligini hisoblashda ham ishlatiladi — ikkisi ajralib qolmasin.
-  static const EdgeInsets _bodyPadding = EdgeInsets.all(12);
+  static const EdgeInsets _bodyPadding = EdgeInsets.all(10);
   static const EdgeInsets _chipPadding = EdgeInsets.symmetric(
     horizontal: 10,
     vertical: 4,
   );
-  static const double _gapS = 8;
-  static const double _gapM = 10;
-  static const double _gapL = 12;
-  static const double _footerGap = 6;
+  static const double _gapS = 6;
+  static const double _gapM = 8;
+  static const double _gapL = 10;
+  static const double _footerGap = 4;
   static const double _avatarRadius = 11;
   static const double _metaIconSize = 13;
 
@@ -71,7 +73,7 @@ class PostCard extends StatelessWidget {
           shell.vertical +
           border +
           _gridBodyHeight(context, mePost: mePost) +
-          12,
+          8,
     );
   }
 
@@ -110,7 +112,7 @@ class PostCard extends StatelessWidget {
           line(_jobTypeStyle(theme)),
         ) +
         _gapM +
-        line(_descriptionStyle(theme), 2) +
+        line(_descriptionStyle(theme)) +
         _gapL +
         line(_salaryStyle(theme)) +
         _gapS +
@@ -218,9 +220,11 @@ class PostCard extends StatelessWidget {
   }
 
   void _openDetail() {
-    // `Data` va `WishList` ikkalasi ham keladi — ikkinchisida kerakli
-    // maydonlar allaqachon bor.
-    final dataPost = post is Data ? post as Data : post;
+    // Mening eʼlonlarim modeli ham umumiy tafsilot ekraniga moslanadi.
+    final dataPost =
+        post is MeData
+            ? Data.fromJson((post as MeData).toJson())
+            : post as PostInterface;
     Get.to(() => PostDetailScreen(post: dataPost));
   }
 
@@ -247,6 +251,8 @@ class PostCard extends StatelessWidget {
             ),
             if (mePost)
               Positioned(top: 8, left: 8, child: _buildOwnStatus(context)),
+            if (_isService)
+              Positioned(bottom: 8, left: 8, child: _serviceBadge()),
           ],
         ),
         // Katak balandligi [gridDelegate] da oʻlchangan — mazmun aynan
@@ -439,7 +445,7 @@ class PostCard extends StatelessWidget {
         // Maosh — eʼlonning eng muhim raqami: urgʻu rangida va oʻqish
         // oson boʻlishi uchun uchtalab guruhlangan.
         Text(
-          '${_moneyLabel(post)}: ${_groupSalary(post.salaryFrom)} – ${_groupSalary(post.salaryTo)} UZS',
+          _priceText(post),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: _salaryStyle(
@@ -457,8 +463,14 @@ class PostCard extends StatelessWidget {
       runSpacing: 6,
       children: [
         _buildCategoryChip(context),
+        if (_isService) _serviceBadge(),
         if (post.jobType != null)
           _Tag(icon: LucideIcons.briefcase, text: _jobTypeLabel(post.jobType)),
+        if (!_isService && post.employmentType != null)
+          _Tag(
+            icon: LucideIcons.clock,
+            text: _employmentTypeLabel(post.employmentType),
+          ),
         _Tag(
           icon: LucideIcons.mapPin,
           text: post.district?.name ?? 'Noma’lum'.tr,
@@ -579,6 +591,80 @@ class PostCard extends StatelessWidget {
           ? 'Narxi'.tr
           : 'Oylik'.tr;
 
+  bool get _isService =>
+      (post is PostInterface &&
+          (post as PostInterface).postType == 'SERVICE') ||
+      (post is MePostInterface &&
+          (post as MePostInterface).postType == 'SERVICE');
+
+  static String _priceText(dynamic post) {
+    final service =
+        (post is PostInterface && post.postType == 'SERVICE') ||
+        (post is MePostInterface && post.postType == 'SERVICE');
+    if (service) {
+      final priceType =
+          post is PostInterface
+              ? post.servicePriceType
+              : (post as MePostInterface).servicePriceType;
+      if (priceType == 'NEGOTIABLE' ||
+          post.salaryFrom == null ||
+          post.salaryFrom!.isEmpty) {
+        return 'Narx kelishiladi';
+      }
+      final from = _groupSalary(post.salaryFrom);
+      final to = post.salaryTo;
+      return to == null || to.isEmpty || to == post.salaryFrom
+          ? 'Narxi: $from UZS'
+          : 'Narxi: $from – ${_groupSalary(to)} UZS';
+    }
+    final from = post.salaryFrom as String?;
+    final to = post.salaryTo as String?;
+    if ((from == null || from.isEmpty) && (to == null || to.isEmpty)) {
+      return 'Kelishiladi';
+    }
+    if (from == null || from.isEmpty) {
+      return '${_moneyLabel(post)}: ${_groupSalary(to)} UZS gacha';
+    }
+    if (to == null || to.isEmpty) {
+      return '${_moneyLabel(post)}: ${_groupSalary(from)} UZS dan';
+    }
+    if (from == to) return '${_moneyLabel(post)}: ${_groupSalary(from)} UZS';
+    return '${_moneyLabel(post)}: ${_groupSalary(from)} – ${_groupSalary(to)} UZS';
+  }
+
+  String _employmentTypeLabel(String? type) => switch (type) {
+    'FULL_TIME' => 'To‘liq ish kuni',
+    'PART_TIME' => 'Yarim stavka',
+    'SHIFT_BASED' => 'Smenali ish',
+    'FLEXIBLE' => 'Moslashuvchan ish',
+    'REGULAR_SCHEDULE' => 'Doimiy jadval',
+    _ => type ?? '',
+  };
+
+  Widget _serviceBadge() {
+    final availability =
+        post is PostInterface
+            ? (post as PostInterface).serviceAvailability
+            : post is MePostInterface
+            ? (post as MePostInterface).serviceAvailability
+            : null;
+    return switch (availability) {
+      'AVAILABLE' => const PremiumStatusBadge(
+        label: 'Bo‘shman',
+        color: AppColors.success,
+      ),
+      'BUSY' => const PremiumStatusBadge(
+        label: 'Bandman',
+        color: AppColors.warning,
+      ),
+      'INACTIVE' => const PremiumStatusBadge(
+        label: 'Faol emas',
+        color: AppColors.secondaryText,
+      ),
+      _ => const SizedBox.shrink(),
+    };
+  }
+
   /// Raqamni uchtalab guruhlaydi: 12345 → 12 345.
   static String _groupDigits(int number) {
     final digits = number.abs().toString();
@@ -624,15 +710,19 @@ class PostCard extends StatelessWidget {
   }
 
   Widget _imageFallback(BuildContext context) {
-    final accent = post.postType == 'SERVICE'
-        ? const Color(0xFF188E83)
-        : Theme.of(context).colorScheme.primary;
+    final accent =
+        post.postType == 'SERVICE'
+            ? const Color(0xFF188E83)
+            : Theme.of(context).colorScheme.primary;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [accent.withValues(alpha: .15), accent.withValues(alpha: .05)],
+          colors: [
+            accent.withValues(alpha: .15),
+            accent.withValues(alpha: .05),
+          ],
         ),
       ),
       child: Center(
@@ -704,14 +794,14 @@ class PostCard extends StatelessWidget {
         const SizedBox(height: _gapM),
         Text(
           post.content ?? 'Tavsif yo‘q'.tr,
-          maxLines: 2,
+          maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: _descriptionStyle(theme),
         ),
         const SizedBox(height: _gapL),
         // Maosh — kartaning eng muhim raqami, shuning uchun urgʻu rangida.
         Text(
-          '${_moneyLabel(post)}: ${_groupSalary(post.salaryFrom)} – ${_groupSalary(post.salaryTo)} UZS',
+          _priceText(post),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: _salaryStyle(theme),
@@ -834,7 +924,7 @@ class PostCard extends StatelessWidget {
           mePost && post is MeData
               ? '$dateAndTime · ${_groupDigits(post.views ?? 0)} ${'ko‘rish'.tr} · ${(post as MeData).phoneInterestCount ?? 0} telefon'
               : '$dateAndTime · ${_groupDigits(post.views ?? 0)} ${'ko‘rish'.tr}',
-          maxLines: 2,
+          maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: _statStyle(theme),
         ),
@@ -1005,40 +1095,86 @@ class PostCard extends StatelessWidget {
     if (post.id == null) return;
     final title = TextEditingController(text: post.title?.toString() ?? '');
     final content = TextEditingController(text: post.content?.toString() ?? '');
+    Widget fields() => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: title,
+          decoration: InputDecoration(labelText: 'Sarlavha'.tr),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: content,
+          minLines: 3,
+          maxLines: 6,
+          decoration: InputDecoration(labelText: 'Tavsif'.tr),
+        ),
+      ],
+    );
     final shouldSave = await showDialog<bool>(
       context: context,
       builder:
-          (dialogContext) => AlertDialog(
-            title: Text('E’lonni tahrirlash'.tr),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: title,
-                    decoration: InputDecoration(labelText: 'Sarlavha'.tr),
+          (dialogContext) =>
+              _isService
+                  ? AlertDialog(
+                    title: Text('E’lonni tahrirlash'.tr),
+                    content: SingleChildScrollView(child: fields()),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dialogContext, false),
+                        child: Text('Bekor qilish'.tr),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(dialogContext, true),
+                        child: Text('Saqlash'.tr),
+                      ),
+                    ],
+                  )
+                  : Dialog(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 480),
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Ish e’lonini tahrirlash',
+                              style:
+                                  Theme.of(dialogContext).textTheme.titleLarge,
+                            ),
+                            const SizedBox(height: 18),
+                            fields(),
+                            const SizedBox(height: 20),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: PremiumButton(
+                                    label: 'Bekor qilish',
+                                    kind: PremiumButtonKind.secondary,
+                                    onPressed:
+                                        () =>
+                                            Navigator.pop(dialogContext, false),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: PremiumButton(
+                                    label: 'Saqlash',
+                                    icon: LucideIcons.save,
+                                    onPressed:
+                                        () =>
+                                            Navigator.pop(dialogContext, true),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: content,
-                    minLines: 3,
-                    maxLines: 6,
-                    decoration: InputDecoration(labelText: 'Tavsif'.tr),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: Text('Bekor qilish'.tr),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: Text('Saqlash'.tr),
-              ),
-            ],
-          ),
     );
     if (shouldSave == true &&
         title.text.trim().isNotEmpty &&

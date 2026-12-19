@@ -32,6 +32,10 @@ class WishList implements PostInterface {
   @override
   final String? serviceAvailability;
   @override
+  final String? servicePriceType;
+  @override
+  final String? serviceWorkHours;
+  @override
   final String? createdAt;
   @override
   final String? updatedAt;
@@ -62,6 +66,8 @@ class WishList implements PostInterface {
     this.employmentType,
     this.postType,
     this.serviceAvailability,
+    this.servicePriceType,
+    this.serviceWorkHours,
     this.createdAt,
     this.updatedAt,
     this.user,
@@ -88,6 +94,8 @@ class WishList implements PostInterface {
       employmentType: json['employment_type'],
       postType: json['post_type'] ?? 'JOB',
       serviceAvailability: json['service_availability'],
+      servicePriceType: json['service_price_type'],
+      serviceWorkHours: json['service_work_hours'],
       createdAt: json['created_at'],
       updatedAt: json['updated_at'],
       user: json['user'] != null ? User.fromJson(json['user']) : null,
@@ -121,6 +129,8 @@ class WishList implements PostInterface {
     data['employment_type'] = employmentType;
     data['post_type'] = postType;
     data['service_availability'] = serviceAvailability;
+    data['service_price_type'] = servicePriceType;
+    data['service_work_hours'] = serviceWorkHours;
     data['created_at'] = createdAt;
     data['updated_at'] = updatedAt;
     if (user != null) {

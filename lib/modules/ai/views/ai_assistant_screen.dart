@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../common/widgets/emoji_picker_sheet.dart';
+import '../../../config/theme/app_colors.dart';
 import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
 import '../../main/views/post_detail_screen.dart';
@@ -53,9 +54,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   }
 
   void _apply(Map<String, dynamic> response) {
-    final payload = response['data'] is Map
-        ? Map<String, dynamic>.from(response['data'] as Map)
-        : response;
+    final payload =
+        response['data'] is Map
+            ? Map<String, dynamic>.from(response['data'] as Map)
+            : response;
     final rows = payload['messages'];
     setState(() {
       _messages =
@@ -449,13 +451,36 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                       ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Yuborish',
-                    icon: const Icon(LucideIcons.send),
-                    onPressed:
-                        _enabled && !_sending && _remaining > 0
-                            ? () => _send()
-                            : null,
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: IconButton.filled(
+                      tooltip: 'Yuborish',
+                      style: IconButton.styleFrom(
+                        backgroundColor: AppColors.primaryNavy,
+                        foregroundColor: Colors.white,
+                        disabledBackgroundColor: Theme.of(
+                          context,
+                        ).colorScheme.onSurface.withValues(alpha: .12),
+                        disabledForegroundColor: Theme.of(
+                          context,
+                        ).colorScheme.onSurface.withValues(alpha: .38),
+                        minimumSize: const Size(48, 48),
+                      ),
+                      icon:
+                          _sending
+                              ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                              : const Icon(LucideIcons.send),
+                      onPressed:
+                          _enabled && !_sending && _remaining > 0
+                              ? _send
+                              : null,
+                    ),
                   ),
                 ],
               ),

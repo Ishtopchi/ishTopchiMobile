@@ -8,6 +8,7 @@
 
 import 'dart:io';
 
+import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
@@ -21,6 +22,7 @@ import 'package:ishtopchi/controllers/funcController.dart';
 import 'package:ishtopchi/core/models/post_model.dart';
 import 'package:ishtopchi/core/models/user_me.dart' as me;
 import 'package:ishtopchi/modules/main/views/main_content.dart';
+import 'package:ishtopchi/modules/main/views/skeleton_post_card.dart';
 
 const _imageUrl = 'https://example.test/vacancy.jpg';
 
@@ -68,6 +70,7 @@ Future<void> _pumpHome(
     ..clearFilters()
     ..isGridView.value = grid
     ..isLoading.value = false
+    ..postsLoadFailed.value = false
     ..hasMore.value = false;
   _func.totalPosts.value = 1234567;
   _func.posts.assignAll([for (var i = 0; i < 4; i++) _post(i)]);
@@ -119,6 +122,8 @@ Future<void> _pumpHome(
 }
 
 Future<void> _openFilters(WidgetTester tester) async {
+  await tester.ensureVisible(find.byTooltip('Filtr'));
+  await tester.pump(const Duration(milliseconds: 300));
   await tester.tap(find.byTooltip('Filtr'));
   await tester.pump(const Duration(seconds: 1));
   await tester.pump(const Duration(seconds: 1));
@@ -143,6 +148,39 @@ void main() {
 
   const widths = [320.0, 360.0, 392.7, 430.0, 768.0];
   const scales = [1.0, 1.3];
+
+  testWidgets('bosh sahifada xarita, qidiruv va to‘rtta yo‘nalish bor', (
+    tester,
+  ) async {
+    await _pumpHome(
+      tester,
+      width: 392.7,
+      scale: 1,
+      brightness: Brightness.light,
+      grid: true,
+    );
+    expect(find.text('Xaritadan qidirish'), findsOneWidget);
+    expect(find.textContaining('AI yordamchi'), findsOneWidget);
+    for (final title in [
+      'Doimiy ish',
+      'Xizmatlar',
+      'Kunlik ishlar',
+      'Masofaviy ish',
+    ]) {
+      expect(find.text(title), findsWidgets);
+    }
+    final categoryCard =
+        find
+            .ancestor(
+              of: find.text('Doimiy ish'),
+              matching: find.byType(Container),
+            )
+            .first;
+    expect(tester.getSize(categoryCard).height, lessThan(125));
+    final search = tester.widget<TextField>(find.byType(TextField).first);
+    expect(search.decoration?.hintText, 'Ish va xizmat qidirish');
+    expect(tester.takeException(), isNull);
+  });
 
   for (final brightness in Brightness.values) {
     for (final scale in scales) {
@@ -170,10 +208,50 @@ void main() {
             isNull,
             reason: 'filtr varagʻi, ${width}dp',
           );
+          await tester.tap(find.byTooltip('Close'));
+          await tester.pump(const Duration(seconds: 1));
         }
       });
     }
   }
+
+  testWidgets('tor ekranda filtrni tozalash bir qatorda qoladi', (
+    tester,
+  ) async {
+    await _pumpHome(
+      tester,
+      width: 320,
+      scale: 1.3,
+      brightness: Brightness.light,
+      grid: true,
+    );
+    await _openFilters(tester);
+    expect(tester.getSize(find.text('Tozalash')).height, lessThan(35));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('filtrda backenddan tashqari mavjud kasblar ham ko‘rinadi', (
+    tester,
+  ) async {
+    await _pumpHome(
+      tester,
+      width: 360,
+      scale: 1,
+      brightness: Brightness.light,
+      grid: true,
+    );
+    await _openFilters(tester);
+    final categoryField = find.byType(DropdownButtonFormField2<int>).last;
+    await tester.ensureVisible(categoryField);
+    await tester.tap(categoryField);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Santexnik'),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('Santexnik'), findsOneWidget);
+  });
 
   testWidgets('koʻrinish almashtirgichi katak va roʻyxatni tanlaydi', (
     tester,
@@ -200,6 +278,70 @@ void main() {
     await tester.tap(find.byTooltip('Katak ko‘rinishi'));
     await tester.pump(const Duration(seconds: 1));
     expect(_func.isGridView.value, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ish turi va jadvali yagona tanlovda filtrlanadi', (
+    tester,
+  ) async {
+    _func.mainFeedFilter.value = 'JOB';
+    await _pumpHome(
+      tester,
+      width: 393,
+      scale: 1,
+      brightness: Brightness.light,
+      grid: false,
+    );
+    await _openFilters(tester);
+    await tester.ensureVisible(find.text('Masofaviy ish').last);
+    await tester.tap(find.text('Masofaviy ish').last);
+    await tester.pump();
+    await tester.ensureVisible(find.text('Yarim stavka'));
+    await tester.tap(find.text('Yarim stavka'));
+    await tester.pump();
+    expect(_func.jobType.value, isNull);
+    expect(_func.employmentType.value, 'PART_TIME');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('yuklash xatosi bo‘sh natijadan alohida ko‘rinadi', (
+    tester,
+  ) async {
+    await _pumpHome(
+      tester,
+      width: 320,
+      scale: 1.3,
+      brightness: Brightness.light,
+      grid: false,
+    );
+    _func.posts.clear();
+    _func.postsLoadFailed.value = true;
+    await tester.pump();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -700));
+    await tester.pump();
+    expect(find.text('E’lonlarni yuklab bo‘lmadi'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('yuklanish va bo‘sh natija alohida ko‘rinadi', (tester) async {
+    await _pumpHome(
+      tester,
+      width: 320,
+      scale: 1.3,
+      brightness: Brightness.dark,
+      grid: false,
+    );
+    _func.posts.clear();
+    _func.isLoading.value = true;
+    await tester.pump();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -700));
+    await tester.pump();
+    expect(find.byType(SkeletonPostCard), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    _func.isLoading.value = false;
+    await tester.pump();
+    expect(find.text('Postlar mavjud emas'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

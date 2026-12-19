@@ -33,6 +33,7 @@ Future<void> main() async {
 
   await InitNotification.initialize();
   runApp(MyApp());
+  InitNotification.openInitialMessage();
 }
 
 class MyApp extends StatelessWidget {

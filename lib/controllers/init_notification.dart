@@ -1,71 +1,127 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
-import 'package:ishtopchi/controllers/funcController.dart';
+
+import '../config/routes/app_routes.dart';
 import '../firebase_options.dart';
+import '../modules/main/controllers/notification_controller.dart';
+import '../modules/main/views/post_detail_screen.dart';
+import 'api_controller.dart';
+import 'funcController.dart';
+import 'notification_routing.dart';
 
 class InitNotification {
   static bool _isInitialized = false;
+  static RemoteMessage? _initialMessage;
+  static final _presented = MessageDeduplicator();
+  static final _opened = MessageDeduplicator();
 
-  // Asosiy sozlash funksiyasi
   static Future<void> initialize() async {
-    // Web preview brauzer notification ruxsatini so‘ramaydi.
-    if (kIsWeb) return;
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-    final FuncController funcController = Get.put(FuncController());
-    if (_isInitialized) {
-      // GetController tekshiruvini qo'shish mumkin, lekin majburiy emas
-      print('Xabarlar allaqachon sozlangan.');
-      return;
-    }
-    _isInitialized = true;
+    if (kIsWeb || _isInitialized) return;
     try {
-      // FCM token olish va saqlash
-      final fcmToken = await FirebaseMessaging.instance.getToken();
-      funcController.fcmToken.value = fcmToken ?? '';
-      await FirebaseMessaging.instance.requestPermission();
-      await FirebaseMessaging.instance
-          .setForegroundNotificationPresentationOptions(
-            alert: true,
-            badge: true,
-            sound: true,
-          );
-
-      FirebaseMessaging.onBackgroundMessage(
-        _firebaseMessagingBackgroundHandler,
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
       );
-      _setupForegroundHandlers();
-    } catch (e) {
-      debugPrint('Xabarlarni sozlashda xatolik: $e');
+      FirebaseMessaging.onBackgroundMessage(_backgroundHandler);
+      final messaging = FirebaseMessaging.instance;
+      FirebaseMessaging.onMessage.listen((message) {
+        if (!_presented.accept(message.messageId)) return;
+        _refreshInbox();
+        // iOS foreground bildirishnomasini tizimning o'zi ko'rsatadi.
+        // Snackbar ham chiqarish bitta xabarni ikki marta ko'rsatadi.
+        if (defaultTargetPlatform == TargetPlatform.iOS &&
+            message.notification != null) {
+          return;
+        }
+        final title = message.notification?.title ?? 'Yangi bildirishnoma';
+        final body = message.notification?.body ?? 'Ko‘rish uchun bosing';
+        Get.snackbar(
+          title,
+          body,
+          snackPosition: SnackPosition.TOP,
+          duration: const Duration(seconds: 5),
+          onTap: (_) => _openMessage(message),
+        );
+      });
+      FirebaseMessaging.onMessageOpenedApp.listen(_openMessage);
+      _isInitialized = true;
+      // Android 13+ ruxsati yoki token xatosi xabar oqimini to'xtatmasin.
+      try {
+        await messaging.requestPermission();
+        await messaging.setForegroundNotificationPresentationOptions(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+      } catch (error) {
+        debugPrint('Bildirishnoma ruxsati olinmadi: $error');
+      }
+      try {
+        final token = await messaging.getToken();
+        Get.find<FuncController>().fcmToken.value = token ?? '';
+      } catch (error) {
+        debugPrint('FCM token olinmadi: $error');
+      }
+      try {
+        _initialMessage = await messaging.getInitialMessage();
+      } catch (error) {
+        debugPrint('Dastlabki bildirishnoma olinmadi: $error');
+      }
+    } catch (error) {
+      debugPrint('Bildirishnomalarni sozlab bo‘lmadi: $error');
     }
   }
 
-  // Foreground handler'larni sozlash
-  static void _setupForegroundHandlers() {
-    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-      debugPrint('Foreground xabarni qayta ishlash: ${message.messageId}');
-      _showNotification(message);
-    });
-
-    FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-      debugPrint('Xabarnoma orqali ochilgan: ${message.messageId}');
-    });
+  static Future<void> openInitialMessage() async {
+    final message = _initialMessage;
+    _initialMessage = null;
+    if (message == null) return;
+    // Splash sahifasi asosiy oynaga o'tib bo'lgach navigatsiya qilish.
+    for (var attempt = 0; attempt < 60; attempt++) {
+      if (Get.currentRoute == AppRoutes.main) {
+        await _openMessage(message);
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
   }
 
-  // Fondagi xabarlarni qayta ishlash (background handler)
-  static Future<void> _firebaseMessagingBackgroundHandler(
-    RemoteMessage message,
-  ) async {
-    debugPrint('Fondagi xabarni qayta ishlash: ${message.messageId}');
-    _showNotification(message);
+  static void _refreshInbox() {
+    if (Get.isRegistered<NotificationController>()) {
+      Get.find<NotificationController>().refreshNotifications();
+    }
   }
 
-  // Xabarlarni ko'rsatish
-  static Future<void> _showNotification(RemoteMessage message) async {
-    debugPrint('Bildirishnoma qayta ishlanmoqda: ${message.messageId}');
+  static Future<void> _openMessage(RemoteMessage message) async {
+    if (!_opened.accept(message.messageId)) return;
+    _refreshInbox();
+    final target = NotificationTarget.fromData(message.data);
+    try {
+      if (target.destination == NotificationDestination.chat) {
+        final room = await Get.find<ApiController>().fetchChatRoom(target.id!);
+        Get.toNamed(AppRoutes.messagesDetail, arguments: room);
+        return;
+      }
+      if (target.destination == NotificationDestination.post) {
+        final post = await Get.find<ApiController>().fetchPostDetail(
+          target.id!,
+        );
+        if (post != null) {
+          Get.to(() => PostDetailScreen(post: post));
+          return;
+        }
+      }
+    } catch (error) {
+      debugPrint('Bildirishnoma manzili ochilmadi: $error');
+    }
+    Get.toNamed(AppRoutes.notifications);
+  }
+
+  @pragma('vm:entry-point')
+  static Future<void> _backgroundHandler(RemoteMessage message) async {
+    // Notification payloadini fonda Android/iOS ko'rsatadi. Bu yerda ikkinchi
+    // lokal bildirishnoma yaratish xabarni takror ko'rsatishi mumkin.
+    debugPrint('Fondagi bildirishnoma: ${message.messageId}');
   }
 }

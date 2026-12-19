@@ -617,16 +617,42 @@ class AdPostingController extends GetxController {
     }
   }
 
-  bool validateForm() =>
-      titleController.text.isNotEmpty &&
-      contentController.text.isNotEmpty &&
-      phoneNumberController.text.isNotEmpty &&
-      selectedRegionId.value != null &&
-      selectedDistrictId.value != null &&
-      selectedCategory.value != null &&
-      (!isOtherSpecialtySelected ||
-          otherSpecialtyController.text.trim().isNotEmpty) &&
-      coordinates != null;
+  bool validateForm() {
+    final fromText = salaryDigits(salaryFromController.text);
+    final toText = salaryDigits(salaryToController.text);
+    final from = fromText.isEmpty ? null : int.tryParse(fromText);
+    final to = toText.isEmpty ? null : int.tryParse(toText);
+    final negotiableService =
+        selectedPostType.value == 'SERVICE' &&
+        servicePriceType.value == 'NEGOTIABLE';
+    final email = emailController.text.trim();
+    final priceValid =
+        negotiableService ||
+        ((salaryFromController.text.trim().isEmpty ||
+                (from != null && from > 0)) &&
+            (salaryToController.text.trim().isEmpty ||
+                (to != null && to > 0)) &&
+            (from == null || to == null || to >= from) &&
+            (selectedPostType.value != 'SERVICE' ||
+                servicePriceType.value != 'FIXED' ||
+                from != null));
+    return titleController.text.trim().isNotEmpty &&
+        contentController.text.trim().isNotEmpty &&
+        RegExp(
+          r'^998[0-9]{9}$',
+        ).hasMatch(phoneNumberController.text.replaceAll(RegExp(r'\D'), '')) &&
+        (email.isEmpty ||
+            RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) &&
+        selectedRegionId.value != null &&
+        selectedDistrictId.value != null &&
+        selectedCategory.value != null &&
+        (selectedPostType.value == 'SERVICE' ||
+            selectedJobType.value.isNotEmpty) &&
+        priceValid &&
+        (!isOtherSpecialtySelected ||
+            otherSpecialtyController.text.trim().isNotEmpty) &&
+        coordinates != null;
+  }
 
   Future<void> submitAd() async {
     submissionError.value = '';
@@ -694,11 +720,15 @@ class AdPostingController extends GetxController {
         'phone_number': phoneNumberController.text,
         'email': emailController.text.isNotEmpty ? emailController.text : null,
         'salary_from':
-            salaryFromController.text.isNotEmpty
+            (selectedPostType.value != 'SERVICE' ||
+                        servicePriceType.value == 'FIXED') &&
+                    salaryFromController.text.isNotEmpty
                 ? int.parse(salaryDigits(salaryFromController.text))
                 : null,
         'salary_to':
-            salaryToController.text.isNotEmpty
+            (selectedPostType.value != 'SERVICE' ||
+                        servicePriceType.value == 'FIXED') &&
+                    salaryToController.text.isNotEmpty
                 ? int.parse(salaryDigits(salaryToController.text))
                 : null,
         'is_open': isOpen.value,

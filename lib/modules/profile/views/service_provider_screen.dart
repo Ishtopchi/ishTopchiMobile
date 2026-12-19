@@ -8,6 +8,8 @@ import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
 import '../../../core/models/post_model.dart';
 import '../../../config/routes/app_routes.dart';
+import '../../../common/widgets/premium_components.dart';
+import '../../../config/theme/app_colors.dart';
 
 class ServiceProviderScreen extends StatefulWidget {
   const ServiceProviderScreen({super.key});
@@ -24,6 +26,10 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
   final years = TextEditingController();
   final address = TextEditingController();
   final serviceName = TextEditingController();
+  final contactPhone = TextEditingController();
+  final servicePrice = TextEditingController();
+  final workHours = TextEditingController();
+  String servicePriceType = 'NEGOTIABLE';
   XFile? workSample;
   Uint8List? workSamplePreview;
   String? existingWorkSampleUrl;
@@ -92,6 +98,9 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     years.dispose();
     address.dispose();
     serviceName.dispose();
+    contactPhone.dispose();
+    servicePrice.dispose();
+    workHours.dispose();
     super.dispose();
   }
 
@@ -224,6 +233,10 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       setState(() => error = 'Xizmat nomini kiriting.');
       return;
     }
+    if (contactPhone.text.replaceAll(RegExp(r'\D'), '').length < 9) {
+      setState(() => error = 'Aloqa telefon raqamini kiriting.');
+      return;
+    }
     final token = func.getToken();
     if (token == null || token.isEmpty) {
       setState(() {
@@ -233,6 +246,14 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       return;
     }
     final description = bio.text.trim();
+    final fixedPrice = int.tryParse(
+      servicePrice.text.replaceAll(RegExp(r'\D'), ''),
+    );
+    if (servicePriceType == 'FIXED' &&
+        (fixedPrice == null || fixedPrice <= 0)) {
+      setState(() => error = 'Xizmat narxini kiriting.');
+      return;
+    }
     final experience = int.tryParse(years.text.trim());
     if (specialty.text.trim().isEmpty ||
         description.isEmpty ||
@@ -271,6 +292,11 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
         await api.updateServiceListing(editingServiceId!, {
           'title': name,
           'content': content,
+          'phone_number': contactPhone.text.trim(),
+          'service_price_type': servicePriceType,
+          'salary_from': servicePriceType == 'FIXED' ? fixedPrice : null,
+          'salary_to': servicePriceType == 'FIXED' ? fixedPrice : null,
+          'service_work_hours': workHours.text.trim(),
           if (workSampleUrl != null) 'picture_url': workSampleUrl,
           'service_custom_category': specialty.text.trim(),
           'service_experience_years': experience,
@@ -284,10 +310,14 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
             'post_type': 'SERVICE',
             'title': name,
             'content': content,
+            'phone_number': contactPhone.text.trim(),
+            'salary_from': servicePriceType == 'FIXED' ? fixedPrice : null,
+            'salary_to': servicePriceType == 'FIXED' ? fixedPrice : null,
+            'service_work_hours': workHours.text.trim(),
             if (workSampleUrl != null) 'picture_url': workSampleUrl,
             'service_custom_category': specialty.text.trim(),
             'service_experience_years': experience,
-            'service_price_type': 'NEGOTIABLE',
+            'service_price_type': servicePriceType,
             'is_open': true,
             'service_scope': serviceScope,
             if (serviceRegionId != null) 'service_region_id': serviceRegionId,
@@ -308,6 +338,10 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
         }
       }
       serviceName.clear();
+      contactPhone.clear();
+      servicePrice.clear();
+      workHours.clear();
+      servicePriceType = 'NEGOTIABLE';
       workSample = null;
       workSamplePreview = null;
       existingWorkSampleUrl = null;
@@ -338,6 +372,10 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     setState(() {
       editingServiceId = listing.id;
       serviceName.text = listing.title ?? '';
+      contactPhone.text = listing.phoneNumber ?? '';
+      servicePriceType = listing.servicePriceType ?? 'NEGOTIABLE';
+      servicePrice.text = listing.salaryFrom ?? '';
+      workHours.text = listing.serviceWorkHours ?? '';
       workSample = null;
       workSamplePreview = null;
       existingWorkSampleUrl = listing.pictureUrl;
@@ -549,7 +587,7 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       appBar: AppBar(title: const Text('Xizmat profilim')),
       body:
           loading
-              ? const Center(child: CircularProgressIndicator())
+              ? const PremiumLoadingState(label: 'Xizmatlar yuklanmoqda')
               : RefreshIndicator(
                 onRefresh: _load,
                 child: ListView(
@@ -572,6 +610,36 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                           label: const Text('Qayta kirish'),
                         ),
                       ),
+                    PremiumProfileCard(
+                      name:
+                          '${func.userMe.value.data?.firstName ?? ''} ${func.userMe.value.data?.lastName ?? ''}'
+                                  .trim()
+                                  .isEmpty
+                              ? 'Xizmat ko‘rsatuvchi'
+                              : '${func.userMe.value.data?.firstName ?? ''} ${func.userMe.value.data?.lastName ?? ''}'
+                                  .trim(),
+                      subtitle:
+                          profileSaved
+                              ? '${profile?['specialty'] ?? specialty.text}'
+                              : 'Xizmat profilini to‘ldiring',
+                      avatar: CircleAvatar(
+                        backgroundColor: AppColors.primaryNavy.withValues(
+                          alpha: .12,
+                        ),
+                        child: const Icon(
+                          LucideIcons.userRound,
+                          color: AppColors.primaryNavy,
+                        ),
+                      ),
+                      trailing:
+                          func.userMe.value.data?.verified == true
+                              ? const Icon(
+                                LucideIcons.badgeCheck,
+                                color: AppColors.accentBlue,
+                              )
+                              : null,
+                    ),
+                    const SizedBox(height: 12),
                     Row(
                       children: [
                         _sectionTitle('Xizmatlarim'),
@@ -581,6 +649,13 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                     ),
                     for (final listing in serviceListings)
                       _serviceSwitch(listing, enabled),
+                    if (serviceListings.isEmpty && !showServiceForm)
+                      const PremiumEmptyState(
+                        title: 'Hali xizmat qo‘shilmagan',
+                        description:
+                            'Xizmat profilini to‘ldirib, birinchi xizmatingizni qo‘shing.',
+                        icon: LucideIcons.wrench,
+                      ),
                     if (!showServiceForm && serviceListings.length < 2)
                       Align(
                         alignment: Alignment.centerLeft,
@@ -631,6 +706,64 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                         enabled: enabled && !addingService,
                         decoration: const InputDecoration(
                           labelText: 'Xizmat nomi',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: contactPhone,
+                        enabled: enabled && !addingService,
+                        keyboardType: TextInputType.phone,
+                        maxLength: 20,
+                        decoration: const InputDecoration(
+                          labelText: 'Aloqa telefon raqami',
+                          prefixIcon: Icon(LucideIcons.phone),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        value: servicePriceType,
+                        decoration: const InputDecoration(
+                          labelText: 'Narx turi',
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'NEGOTIABLE',
+                            child: Text('Narx kelishiladi'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'FIXED',
+                            child: Text('Belgilangan narx'),
+                          ),
+                        ],
+                        onChanged:
+                            enabled
+                                ? (value) => setState(
+                                  () =>
+                                      servicePriceType = value ?? 'NEGOTIABLE',
+                                )
+                                : null,
+                      ),
+                      if (servicePriceType == 'FIXED') ...[
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: servicePrice,
+                          enabled: enabled && !addingService,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Xizmat narxi (UZS)',
+                            prefixIcon: Icon(LucideIcons.wallet),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: workHours,
+                        enabled: enabled && !addingService,
+                        maxLength: 120,
+                        decoration: const InputDecoration(
+                          labelText: 'Ish vaqti (ixtiyoriy)',
+                          hintText: 'Masalan, 09:00–18:00',
+                          prefixIcon: Icon(LucideIcons.clock),
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -812,11 +945,9 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                       ],
                     ),
                     if (orders.isEmpty)
-                      const Card(
-                        child: Padding(
-                          padding: EdgeInsets.all(18),
-                          child: Text('Hozircha buyurtmalar yo‘q.'),
-                        ),
+                      const PremiumEmptyState(
+                        title: 'Hozircha buyurtmalar yo‘q',
+                        icon: LucideIcons.clipboardList,
                       ),
                     ...orders.map((order) => _orderCard(order, enabled)),
                   ],
@@ -837,57 +968,112 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     final approved = listing.status == 'APPROVED';
     final active = listing.serviceAvailability == 'AVAILABLE';
     final busy = listing.serviceAvailability == 'BUSY';
-    return Card(
+    final profileState = profile?['availability']?.toString();
+    final profileBlocksSearch =
+        profileState == 'BUSY' || profileState == 'INACTIVE';
+    final price =
+        listing.servicePriceType == 'NEGOTIABLE' || listing.salaryFrom == null
+            ? 'Narx kelishiladi'
+            : 'Narxi: ${listing.salaryFrom} UZS';
+    final picture = listing.pictureUrl;
+    return PremiumCard(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SwitchListTile(
-            secondary: const Icon(LucideIcons.wrench),
-            title: Text(listing.title ?? 'Xizmat'),
-            subtitle: Text(
-              !approved
-                  ? _serviceListingStatus(listing.status)
-                  : busy
-                  ? 'Bandman'
-                  : active
-                  ? 'Asosiy va Qidiruvda ko‘rinadi'
-                  : 'O‘chirilgan',
-            ),
-            value: active || busy,
-            onChanged:
-                approved && enabled && !availabilityUpdating
-                    ? (value) => _setListingAvailability(
-                      listing,
-                      value ? 'AVAILABLE' : 'INACTIVE',
-                    )
-                    : null,
-          ),
-          if (approved)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _availabilityButton(
-                      listing,
-                      'AVAILABLE',
-                      'Bo‘shman',
-                      enabled,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _availabilityButton(
-                      listing,
-                      'BUSY',
-                      'Bandman',
-                      enabled,
-                    ),
-                  ),
-                ],
-              ),
-            ),
           Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox.square(
+                  dimension: 64,
+                  child:
+                      picture == null || picture.isEmpty
+                          ? const ColoredBox(
+                            color: AppColors.background,
+                            child: Icon(
+                              LucideIcons.wrench,
+                              color: AppColors.primaryNavy,
+                            ),
+                          )
+                          : Image.network(
+                            picture.startsWith('http')
+                                ? picture
+                                : 'https://ishtopchi.uz$picture',
+                            fit: BoxFit.cover,
+                            errorBuilder:
+                                (_, _, _) => const Icon(LucideIcons.imageOff),
+                          ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      listing.title ?? 'Xizmat',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    Text(
+                      price,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          PremiumStatusBadge(
+            label:
+                !approved
+                    ? _serviceListingStatus(listing.status)
+                    : profileBlocksSearch && active
+                    ? 'Profil band — qidiruvda yashirilgan'
+                    : active
+                    ? 'Bo‘shman · qidiruvda'
+                    : busy
+                    ? 'Bandman · qidiruvda yashirilgan'
+                    : 'Qidiruvda yashirilgan',
+            color:
+                !approved
+                    ? AppColors.warning
+                    : active && !profileBlocksSearch
+                    ? AppColors.success
+                    : AppColors.secondaryText,
+          ),
+          if (approved) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _availabilityButton(
+                    listing,
+                    'AVAILABLE',
+                    'Bo‘shman',
+                    enabled,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _availabilityButton(
+                    listing,
+                    'BUSY',
+                    'Bandman',
+                    enabled,
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const Divider(height: 20),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
             children: [
               TextButton.icon(
                 onPressed: enabled ? () => _editService(listing) : null,
@@ -967,8 +1153,8 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     if (isProvider && status == 'ACCEPTED')
       actions.add(
         _action(
-          'Bajarildi',
-          () => _changeOrder(id, 'AWAITING_CUSTOMER_CONFIRMATION'),
+          'Ishni boshlash',
+          () => _changeOrder(id, 'IN_PROGRESS'),
           enabled,
         ),
       );
@@ -1027,53 +1213,73 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
         }, enabled),
       );
     }
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    return PremiumCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${order['service_post']?['title'] ?? 'Xizmat buyurtmasi'} · #$id',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          Text('${order['description'] ?? ''}'),
+          const SizedBox(height: 6),
+          PremiumStatusBadge(
+            label: _orderStatus(status),
+            color:
+                status == 'COMPLETED'
+                    ? AppColors.success
+                    : status == 'CANCELLED' || status == 'DISPUTED'
+                    ? AppColors.error
+                    : AppColors.accentBlue,
+          ),
+          if (status == 'AWAITING_CUSTOMER_CONFIRMATION')
             Text(
-              '${order['service_post']?['title'] ?? 'Xizmat buyurtmasi'} · #$id',
-              style: const TextStyle(fontWeight: FontWeight.w700),
+              isProvider
+                  ? 'Mijoz xizmat yakunlanganini tasdiqlashi kutilmoqda.'
+                  : 'Xizmat bajarilgan bo‘lsa, yakunlanganini tasdiqlang.',
             ),
-            const SizedBox(height: 4),
-            Text('${order['description'] ?? ''}'),
+          if (reviews.isNotEmpty)
+            Text('Mijoz bahosi: ${reviews.first['rating']} / 5'),
+          if (order['customer_review'] is Map)
+            Text(
+              'Mutaxassis bahosi: ${order['customer_review']['rating']} / 5',
+            ),
+          if (order['status_history'] is List &&
+              (order['status_history'] as List).isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text('Holat: ${_orderStatus(status)}'),
-            if (status == 'AWAITING_CUSTOMER_CONFIRMATION')
-              Text(
-                isProvider
-                    ? 'Mijoz xizmat yakunlanganini tasdiqlashi kutilmoqda.'
-                    : 'Xizmat bajarilgan bo‘lsa, yakunlanganini tasdiqlang.',
-              ),
-            if (reviews.isNotEmpty)
-              Text('Mijoz bahosi: ${reviews.first['rating']} / 5'),
-            if (order['customer_review'] is Map)
-              Text(
-                'Mutaxassis bahosi: ${order['customer_review']['rating']} / 5',
-              ),
-            if (order['status_history'] is List &&
-                (order['status_history'] as List).isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Buyurtma bosqichlari: ${(order['status_history'] as List).map((entry) => _orderStatus('${entry['status']}')).join(' → ')}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-            if (actions.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, children: actions),
-            ],
+            Text(
+              'Buyurtma bosqichlari: ${(order['status_history'] as List).map((entry) => _orderStatus('${entry['status']}')).join(' → ')}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ],
-        ),
+          if (actions.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, children: actions),
+          ],
+        ],
       ),
     );
   }
 
-  Widget _action(String label, VoidCallback onPressed, bool enabled) =>
-      OutlinedButton(onPressed: enabled ? onPressed : null, child: Text(label));
+  Widget _action(String label, VoidCallback onPressed, bool enabled) {
+    final primary = {
+      'Qabul qilish',
+      'Ishni boshlash',
+      'Bajarildi',
+      'Yakunlanganini tasdiqlash',
+      'Baholash',
+    }.contains(label);
+    return primary
+        ? FilledButton(
+          onPressed: enabled ? onPressed : null,
+          child: Text(label),
+        )
+        : OutlinedButton(
+          onPressed: enabled ? onPressed : null,
+          child: Text(label),
+        );
+  }
 
   String _orderStatus(String value) => switch (value) {
     'NEW' => 'Yangi',

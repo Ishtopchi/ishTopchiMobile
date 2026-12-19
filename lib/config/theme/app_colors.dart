@@ -17,6 +17,19 @@ import '../../controllers/theme_controller.dart';
 /// Konstantalar `const` boʻlib qoladi: ular ayrim joylarda `const`
 /// ifodalar ichida ishlatiladi.
 class AppColors {
+  // Premium light palette. Keep the legacy names below for existing screens.
+  static const Color primaryNavy = Color(0xFF102B55);
+  static const Color secondaryBlue = Color(0xFF173F78);
+  static const Color accentBlue = Color(0xFF2563EB);
+  static const Color background = Color(0xFFF2F5FA);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color primaryText = Color(0xFF101828);
+  static const Color secondaryText = Color(0xFF667085);
+  static const Color border = Color(0xFFE4EAF2);
+  static const Color success = Color(0xFF16A34A);
+  static const Color warning = Color(0xFFF59E0B);
+  static const Color error = Color(0xFFDC2626);
+
   // ── Qorongʻi mavzu ────────────────────────────────────────────────
   // Neytral qora shkala. Koʻk tus yoʻq — shuning uchun OLED ekranda
   // chuqur koʻrinadi va brend koʻki urgʻu boʻlib ajralib turadi.
@@ -57,35 +70,35 @@ class AppColors {
 
   // ── Yorugʻ mavzu ──────────────────────────────────────────────────
   /// Asosiy fon — sovuq oq, navy bilan bir oilada.
-  static const Color lightBackground = Color(0xFFF5F7FC);
+  static const Color lightBackground = background;
 
-  static const Color lightSurface = Color(0xFFFFFFFF);
+  static const Color lightSurface = surface;
 
   /// Urgʻu rangi — logotip navy'sining oʻzi.
-  static const Color lightPrimary = Color(0xFF0A2A66);
+  static const Color lightPrimary = primaryNavy;
 
-  static const Color lightSecondary = Color(0xFF5F7098);
+  static const Color lightSecondary = secondaryBlue;
 
   /// Asosiy matn — sof qora emas, juda toʻq navy.
-  static const Color lightText = Color(0xFF0C1B38);
+  static const Color lightText = primaryText;
 
-  static const Color lightTextSecondary = Color(0xFF5F7098);
+  static const Color lightTextSecondary = secondaryText;
 
-  static const Color lightDivider = Color(0xFFE3E8F2);
+  static const Color lightDivider = border;
 
-  static const Color lightCard = Color(0xFFFFFFFF);
+  static const Color lightCard = surface;
 
   /// Soya — neytral qora emas, navy tusli. Shuning uchun u fon bilan
   /// bir oilada qoladi va "kir" koʻrinmaydi.
-  static const Color lightShadow = Color(0x140A2A66);
+  static const Color lightShadow = Color(0x10102B55);
 
   // ── Semantik ranglar ──────────────────────────────────────────────
   // Faqat maʼno uchun: xato, ogohlantirish, muvaffaqiyat. Bezak sifatida
   // ishlatilmaydi, aks holda palitra tarqab ketadi.
-  static const Color red = Color(0xFFE5484D);
-  static const Color selectedItem = Color(0xFFE5484D); // Tanlangan uchun
-  static const Color yellow = Color(0xFFF5A524);
-  static const Color green = Color(0xFF2FA36B);
+  static const Color red = error;
+  static const Color selectedItem = error; // Tanlangan uchun
+  static const Color yellow = warning;
+  static const Color green = success;
 
   // ── Mavzuga bogʻliq ranglar ───────────────────────────────────────
   // Joriy mavzuga qarab avtomatik almashadi.

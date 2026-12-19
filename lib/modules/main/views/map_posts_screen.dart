@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -21,19 +22,24 @@ class MapPostsScreen extends StatefulWidget {
 }
 
 class _MapPostsScreenState extends State<MapPostsScreen> {
-  final ApiController _api = Get.find<ApiController>();
   final MapController _map = MapController();
   List<Data> _posts = const [];
   Data? _selected;
   bool _loading = true;
   bool _mapReady = false;
   bool _tilesUnavailable = false;
+  bool _locating = false;
+  LatLng? _myLocation;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    // The first frame must show the page chrome even when the API or map
+    // controller is unavailable on this device.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load();
+    });
   }
 
   @override
@@ -69,7 +75,7 @@ class _MapPostsScreenState extends State<MapPostsScreen> {
       _error = null;
     });
     try {
-      final posts = await _api.fetchMapPosts(
+      final posts = await Get.find<ApiController>().fetchMapPosts(
         search: widget.search,
         postType: widget.postType,
       );
@@ -107,6 +113,47 @@ class _MapPostsScreenState extends State<MapPostsScreen> {
     }
   }
 
+  Future<void> _locateMe() async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        throw StateError('Telefon joylashuv xizmati o‘chirilgan.');
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        throw StateError('Joylashuvga ruxsat berilmadi.');
+      }
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 12),
+        ),
+      );
+      if (!mounted) return;
+      final point = LatLng(position.latitude, position.longitude);
+      setState(() => _myLocation = point);
+      if (_mapReady) _map.move(point, 14);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error is StateError
+                ? error.message.toString()
+                : 'Joylashuvni aniqlab bo‘lmadi. Qayta urinib ko‘ring.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     const navy = Color(0xFF0A2A66);
@@ -116,6 +163,7 @@ class _MapPostsScreenState extends State<MapPostsScreen> {
       appBar: AppBar(title: const Text('Xaritadagi e’lonlar')),
       body: Stack(
         children: [
+          const Positioned.fill(child: ColoredBox(color: Color(0xFFF2F5FA))),
           FlutterMap(
             mapController: _map,
             options: MapOptions(
@@ -136,9 +184,7 @@ class _MapPostsScreenState extends State<MapPostsScreen> {
                 ),
                 userAgentPackageName: 'torex.top.ishtopchi',
                 tileProvider: NetworkTileProvider(
-                  headers: const {
-                    'User-Agent': 'IshTopchi (+https://ishtopchi.uz)',
-                  },
+                  headers: {'User-Agent': 'IshTopchi (+https://ishtopchi.uz)'},
                 ),
                 errorTileCallback: (_, _, _) {
                   if (_tilesUnavailable || !mounted) return;
@@ -149,6 +195,23 @@ class _MapPostsScreenState extends State<MapPostsScreen> {
               ),
               MarkerLayer(
                 markers: [
+                  if (_myLocation case final point?)
+                    Marker(
+                      point: point,
+                      width: 30,
+                      height: 30,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF2563EB),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 4),
+                          boxShadow: const [
+                            BoxShadow(color: Color(0x44000000), blurRadius: 8),
+                          ],
+                        ),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
                   for (final pin in pins)
                     Marker(
                       point: pin.point,
@@ -200,6 +263,14 @@ class _MapPostsScreenState extends State<MapPostsScreen> {
             bottom: 170 + bottomSafe,
             child: Column(
               children: [
+                _mapControl(
+                  LucideIcons.locate,
+                  _locating
+                      ? 'Joylashuv aniqlanmoqda'
+                      : 'Turgan joyimni ko‘rsatish',
+                  _locateMe,
+                ),
+                const SizedBox(height: 8),
                 _mapControl(
                   LucideIcons.plus,
                   'Yaqinlashtirish',

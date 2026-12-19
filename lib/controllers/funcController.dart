@@ -33,6 +33,9 @@ class FuncController extends GetxController {
   final resumes = <ResumesData>[].obs; // Resumelarni saqlash uchun
   final totalResumes = 0.obs; // Umumiy resumelar soni
   final RxBool isLoading = false.obs;
+
+  /// Birinchi sahifadagi yuklash xatosi. Bo‘sh natijadan alohida ko‘rsatiladi.
+  final RxBool postsLoadFailed = false.obs;
   final RxString searchQuery = ''.obs;
   final RxInt currentPage = 1.obs;
   final RxBool hasMore = true.obs;

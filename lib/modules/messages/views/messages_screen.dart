@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:get_storage/get_storage.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/utils/breakpoints.dart';
 import '../../../common/widgets/app_ui.dart';
@@ -13,8 +14,19 @@ import '../../../core/utils/salary_format.dart';
 import '../controllers/messages_controller.dart';
 
 /// Suhbatlar roʻyxati.
-class MessagesScreen extends GetView<MessagesController> {
-  MessagesScreen({super.key});
+class MessagesScreen extends StatefulWidget {
+  const MessagesScreen({super.key});
+
+  @override
+  State<MessagesScreen> createState() => _MessagesScreenState();
+}
+
+class _MessagesScreenState extends State<MessagesScreen> {
+  final MessagesController controller = Get.find<MessagesController>();
+  String _query = '';
+  final _pinnedPeople = <int>{};
+  int? _pinsForAccount;
+  bool _deleting = false;
 
   final FuncController funcController = Get.find<FuncController>();
 
@@ -32,11 +44,31 @@ class MessagesScreen extends GetView<MessagesController> {
       if (controller.isLoading.value) {
         return const Center(child: CircularProgressIndicator());
       }
+      if (controller.loadFailed.value &&
+          controller.chatRoomsModel.value == null) {
+        return AppEmptyState(
+          icon: LucideIcons.wifiOff,
+          title: 'Suhbatlar yuklanmadi',
+          message: 'Internetni tekshirib, qayta urinib ko‘ring',
+          actionLabel: 'Qayta yuklash',
+          onAction: controller.fetchMessages,
+        );
+      }
       if (controller.chatRoomsModel.value == null) {
         return _buildEmptyState();
       }
 
       final currentUserId = funcController.userMe.value.data?.id ?? 0;
+      if (_pinsForAccount != currentUserId) {
+        _pinsForAccount = currentUserId;
+        _pinnedPeople
+          ..clear()
+          ..addAll(
+            (GetStorage().read<List<dynamic>>('pinned_chats_$currentUserId') ??
+                    [])
+                .whereType<int>(),
+          );
+      }
       final data = controller.chatRoomsModel.value!.data;
       final conversations = <({dynamic room, String subject})>[
         for (final group in data.postOwnerRooms)
@@ -51,31 +83,111 @@ class MessagesScreen extends GetView<MessagesController> {
         (a, b) =>
             (b.room.updatedAt as String).compareTo(a.room.updatedAt as String),
       );
+      final roomsByPerson = <int, List<int>>{};
+      for (final conversation in conversations) {
+        final room = conversation.room;
+        final otherId =
+            room.user1.id == currentUserId
+                ? room.user2.id as int
+                : room.user1.id as int;
+        roomsByPerson.putIfAbsent(otherId, () => []).add(room.id as int);
+      }
       final seenPeople = <int>{};
-      final visibleConversations = conversations.where((conversation) {
-        final otherId = conversation.room.user1.id == currentUserId
-            ? conversation.room.user2.id as int
-            : conversation.room.user1.id as int;
-        return seenPeople.add(otherId);
-      }).toList();
+      final visibleConversations =
+          conversations.where((conversation) {
+            final otherId =
+                conversation.room.user1.id == currentUserId
+                    ? conversation.room.user2.id as int
+                    : conversation.room.user1.id as int;
+            return seenPeople.add(otherId);
+          }).toList();
+      visibleConversations.sort((a, b) {
+        final aId =
+            a.room.user1.id == currentUserId
+                ? a.room.user2.id as int
+                : a.room.user1.id as int;
+        final bId =
+            b.room.user1.id == currentUserId
+                ? b.room.user2.id as int
+                : b.room.user1.id as int;
+        final pinOrder =
+            (_pinnedPeople.contains(bId) ? 1 : 0) -
+            (_pinnedPeople.contains(aId) ? 1 : 0);
+        return pinOrder != 0
+            ? pinOrder
+            : (b.room.updatedAt as String).compareTo(
+              a.room.updatedAt as String,
+            );
+      });
+      final query = _query.trim().toLowerCase();
+      final filtered =
+          visibleConversations.where((conversation) {
+            final room = conversation.room;
+            final User other =
+                room.user1.id == currentUserId ? room.user2 : room.user1;
+            return query.isEmpty ||
+                '${other.firstName ?? ''} ${other.lastName ?? ''} ${conversation.subject} '
+                        '${room.lastMessage ?? ''}'
+                    .toLowerCase()
+                    .contains(query);
+          }).toList();
       if (visibleConversations.isEmpty) {
         return _buildEmptyState();
       }
-      return ListView(
-        // Oxirgi suhbat pastki suzuvchi panel ostida qolmasin.
-        padding: EdgeInsets.fromLTRB(
-          16,
-          12,
-          16,
-          24 + MediaQuery.paddingOf(context).bottom,
-        ),
+      return Column(
         children: [
-          for (final conversation in visibleConversations)
-            _ConversationTile(
-              room: conversation.room,
-              subject: conversation.subject,
-              currentUserId: currentUserId,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: TextField(
+              onChanged: (value) => setState(() => _query = value),
+              decoration: InputDecoration(
+                hintText: 'Suhbatlarni qidirish',
+                prefixIcon: const Icon(LucideIcons.search),
+              ),
             ),
+          ),
+          Expanded(
+            child:
+                filtered.isEmpty
+                    ? AppEmptyState(
+                      icon: LucideIcons.searchX,
+                      title: 'Suhbat topilmadi',
+                      message: 'Boshqa ism yoki e’lon nomini kiriting',
+                    )
+                    : ListView(
+                      // Oxirgi suhbat pastki suzuvchi panel ostida qolmasin.
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        12,
+                        16,
+                        24 + MediaQuery.paddingOf(context).bottom,
+                      ),
+                      children: [
+                        for (final conversation in filtered)
+                          _ConversationTile(
+                            room: conversation.room,
+                            subject: conversation.subject,
+                            currentUserId: currentUserId,
+                            pinned: _pinnedPeople.contains(
+                              conversation.room.user1.id == currentUserId
+                                  ? conversation.room.user2.id as int
+                                  : conversation.room.user1.id as int,
+                            ),
+                            onLongPress: () {
+                              final otherId =
+                                  conversation.room.user1.id == currentUserId
+                                      ? conversation.room.user2.id as int
+                                      : conversation.room.user1.id as int;
+                              _showConversationActions(
+                                context,
+                                otherId,
+                                roomsByPerson[otherId] ?? [],
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+          ),
         ],
       );
     });
@@ -88,6 +200,119 @@ class MessagesScreen extends GetView<MessagesController> {
       message: "Xabarlar bo'lishi uchun e'lonlarga ariza yuboring".tr,
     );
   }
+
+  void _togglePin(int otherId) {
+    setState(() {
+      if (!_pinnedPeople.add(otherId)) _pinnedPeople.remove(otherId);
+    });
+    GetStorage().write(
+      'pinned_chats_${_pinsForAccount ?? 0}',
+      _pinnedPeople.toList(),
+    );
+  }
+
+  Future<void> _showConversationActions(
+    BuildContext context,
+    int otherId,
+    List<int> roomIds,
+  ) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder:
+          (sheetContext) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: Icon(
+                    _pinnedPeople.contains(otherId)
+                        ? LucideIcons.pinOff
+                        : LucideIcons.pin,
+                  ),
+                  title: Text(
+                    _pinnedPeople.contains(otherId)
+                        ? 'Qadashni olib tashlash'
+                        : 'Qadash',
+                  ),
+                  onTap: () => Navigator.pop(sheetContext, 'pin'),
+                ),
+                ListTile(
+                  leading: Icon(
+                    LucideIcons.trash2,
+                    color: Theme.of(sheetContext).colorScheme.error,
+                  ),
+                  title: const Text('Suhbatni o‘chirish'),
+                  onTap: () => Navigator.pop(sheetContext, 'delete'),
+                ),
+              ],
+            ),
+          ),
+    );
+    if (!mounted) return;
+    if (action == 'pin') {
+      _togglePin(otherId);
+    } else if (action == 'delete') {
+      await _confirmDeleteConversation(roomIds, otherId);
+    }
+  }
+
+  Future<void> _confirmDeleteConversation(
+    List<int> roomIds,
+    int otherId,
+  ) async {
+    if (_deleting || roomIds.isEmpty) return;
+    final scope = await showDialog<String>(
+      context: context,
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Suhbatni o‘chirish'),
+            content: const Text(
+              'Bu odam bilan suhbatlarni kim uchun o‘chirasiz?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Bekor qilish'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, 'self'),
+                child: const Text('Faqat men uchun'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, 'everyone'),
+                child: const Text('Ikkala taraf uchun'),
+              ),
+            ],
+          ),
+    );
+    if (scope == null || !mounted) return;
+    _deleting = true;
+    try {
+      for (final roomId in roomIds) {
+        await controller.apiController.deleteConversation(
+          roomId,
+          forEveryone: scope == 'everyone',
+        );
+      }
+      _pinnedPeople.remove(otherId);
+      await GetStorage().write(
+        'pinned_chats_${_pinsForAccount ?? 0}',
+        _pinnedPeople.toList(),
+      );
+      await controller.fetchMessages();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Suhbatni o‘chirib bo‘lmadi. Qayta urinib ko‘ring.'),
+          ),
+        );
+      }
+      await controller.fetchMessages();
+    } finally {
+      _deleting = false;
+    }
+  }
 }
 
 class _ConversationTile extends StatelessWidget {
@@ -95,20 +320,38 @@ class _ConversationTile extends StatelessWidget {
     required this.room,
     required this.subject,
     required this.currentUserId,
+    required this.pinned,
+    required this.onLongPress,
   });
 
   final dynamic room;
   final String subject;
   final int currentUserId;
+  final bool pinned;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final User other = room.user1.id == currentUserId ? room.user2 : room.user1;
     final name = '${other.firstName ?? ''} ${other.lastName ?? ''}'.trim();
+    final picture = other.profilePicture?.trim();
+    const apiBase = String.fromEnvironment(
+      'ISHTOPCHI_API_BASE_URL',
+      defaultValue: 'https://ishtopchi.uz/api',
+    );
+    final imageUrl =
+        picture == null || picture.isEmpty
+            ? null
+            : Uri.tryParse(picture)?.hasScheme == true
+            ? picture
+            : Uri.parse(apiBase)
+                .resolve('/${picture.replaceFirst(RegExp(r'^/+'), '')}')
+                .toString();
     final colors = Theme.of(context).colorScheme;
-    final preview = (room.lastMessage as String?)?.trim().isNotEmpty == true
-        ? (room.lastMessage as String).trim().replaceAll('\n', ' ')
-        : (room.application?.message as String?)?.trim() ?? '';
+    final preview =
+        (room.lastMessage as String?)?.trim().isNotEmpty == true
+            ? (room.lastMessage as String).trim().replaceAll('\n', ' ')
+            : (room.application?.message as String?)?.trim() ?? '';
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: ListTile(
@@ -116,7 +359,12 @@ class _ConversationTile extends StatelessWidget {
         tileColor: colors.surfaceContainer,
         leading: CircleAvatar(
           backgroundColor: colors.primary.withValues(alpha: 0.12),
-          child: Text(name.isEmpty ? '?' : name[0].toUpperCase()),
+          backgroundImage:
+              imageUrl == null ? null : CachedNetworkImageProvider(imageUrl),
+          child:
+              imageUrl == null
+                  ? Text(name.isEmpty ? '?' : name[0].toUpperCase())
+                  : null,
         ),
         title: Text(
           name.isEmpty ? 'Foydalanuvchi' : name,
@@ -128,11 +376,19 @@ class _ConversationTile extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        trailing: Text(
-          formatChatTime(room.updatedAt as String),
-          style: Theme.of(context).textTheme.bodySmall,
+        trailing: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              formatChatTime(room.updatedAt as String),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (pinned) const Icon(LucideIcons.pin, size: 14),
+          ],
         ),
         onTap: () => Get.toNamed(AppRoutes.messagesDetail, arguments: room),
+        onLongPress: onLongPress,
       ),
     );
   }

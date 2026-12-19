@@ -8,6 +8,7 @@ import '../../../controllers/socket_service.dart';
 class MessagesController extends GetxController {
   final Rx<ChatRooms?> chatRoomsModel = Rx<ChatRooms?>(null);
   final isLoading = false.obs;
+  final loadFailed = false.obs;
 
   final ApiController apiController = Get.put(ApiController());
   final FuncController funcController = Get.put(FuncController());
@@ -62,14 +63,17 @@ class MessagesController extends GetxController {
   Future<void> fetchMessages() async {
     try {
       isLoading.value = true;
+      loadFailed.value = false;
       if (funcController.getToken() == null ||
           funcController.getToken() == '') {
         isLoading.value = false;
       } else {
         chatRoomsModel.value = await apiController.fetchChatRooms();
+        if (chatRoomsModel.value == null) loadFailed.value = true;
       }
     } catch (e) {
       debugPrint('fetchMessages xatolik: $e');
+      loadFailed.value = true;
       isLoading.value = false;
       // No fallback, just show empty
     } finally {

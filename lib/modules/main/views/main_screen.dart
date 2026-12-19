@@ -81,6 +81,8 @@ class _MainScreenState extends State<MainScreen> {
       // shuning uchun oxirgi element panel ostida qolib ketmaydi.
       extendBody: true,
       appBar: AppBar(
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
         titleSpacing: 12,
         title: Obx(
           () =>
@@ -109,7 +111,10 @@ class _MainScreenState extends State<MainScreen> {
                   ? Text('E’lon berish'.tr)
                   : funcController.barIndex.value == 3
                   ? Text('Chatlar'.tr)
-                  : _Wordmark(onTap: () => funcController.setBarIndex(0)),
+                  : _Wordmark(
+                    onDark: false,
+                    onTap: () => funcController.setBarIndex(0),
+                  ),
         ),
         actions: [
           Obx(() {
@@ -182,9 +187,10 @@ class _MainScreenState extends State<MainScreen> {
 
 /// Yuqori paneldagi brend nomi. Bosilganda birinchi boʻlimga qaytaradi.
 class _Wordmark extends StatelessWidget {
-  const _Wordmark({required this.onTap});
+  const _Wordmark({required this.onTap, this.onDark = false});
 
   final VoidCallback onTap;
+  final bool onDark;
 
   @override
   Widget build(BuildContext context) {
@@ -203,7 +209,7 @@ class _Wordmark extends StatelessWidget {
               Icon(
                 LucideIcons.briefcaseBusiness,
                 size: 21,
-                color: theme.colorScheme.onSurface,
+                color: onDark ? Colors.white : theme.colorScheme.onSurface,
               ),
               const SizedBox(width: 9),
               Text(
@@ -211,6 +217,7 @@ class _Wordmark extends StatelessWidget {
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontSize: 19,
                   letterSpacing: -0.4,
+                  color: onDark ? Colors.white : theme.colorScheme.onSurface,
                 ),
               ),
             ],

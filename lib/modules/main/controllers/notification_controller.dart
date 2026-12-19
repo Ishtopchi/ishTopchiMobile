@@ -6,6 +6,8 @@ import '../views/notifications_screen.dart';
 
 class NotificationController extends GetxController {
   final RxList<Notification> notifications = <Notification>[].obs;
+  final isLoading = false.obs;
+  final loadFailed = false.obs;
   final ApiController apiController = Get.find<ApiController>();
 
   @override
@@ -15,6 +17,8 @@ class NotificationController extends GetxController {
   }
 
   Future<void> fetchNotifications() async {
+    isLoading.value = true;
+    loadFailed.value = false;
     try {
       final response = await apiController.fetchNotifications();
       if (response != null) {
@@ -28,12 +32,14 @@ class NotificationController extends GetxController {
             title: notificationModel.title,
             description: notificationModel.body,
             time: _formatDateTime(notificationModel.createdAt),
+            createdAt: DateTime.tryParse(notificationModel.createdAt),
             isRead: notificationModel.isRead,
             postId: int.tryParse(
               (notificationModel.data is Map
-                      ? notificationModel.data['post_id']
-                      : null)
-                  ?.toString() ?? '',
+                          ? notificationModel.data['post_id']
+                          : null)
+                      ?.toString() ??
+                  '',
             ),
           );
           debugPrint(
@@ -41,9 +47,14 @@ class NotificationController extends GetxController {
           );
           notifications.add(notification);
         }
+      } else {
+        loadFailed.value = true;
       }
     } catch (e) {
       debugPrint('fetchNotifications xatolik: $e');
+      loadFailed.value = true;
+    } finally {
+      isLoading.value = false;
     }
   }
 
@@ -118,6 +129,8 @@ extension NotificationExtension on Notification {
       title: title ?? this.title,
       description: description ?? this.description,
       time: time ?? this.time,
+      createdAt: createdAt,
+      postId: postId,
       isRead: isRead ?? this.isRead,
     );
   }

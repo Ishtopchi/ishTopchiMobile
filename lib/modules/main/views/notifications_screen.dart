@@ -32,6 +32,18 @@ class NotificationsScreen extends GetView<NotificationController> {
         const SizedBox(width: 4),
       ],
       child: Obx(() {
+        if (controller.isLoading.value && controller.notifications.isEmpty) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (controller.loadFailed.value && controller.notifications.isEmpty) {
+          return AppEmptyState(
+            icon: LucideIcons.wifiOff,
+            title: 'Bildirishnomalar yuklanmadi',
+            message: 'Internetni tekshirib, qayta urinib ko‘ring',
+            actionLabel: 'Qayta yuklash',
+            onAction: controller.refreshNotifications,
+          );
+        }
         if (controller.notifications.isEmpty) {
           return AppEmptyState(
             icon: LucideIcons.bell,
@@ -51,35 +63,64 @@ class NotificationsScreen extends GetView<NotificationController> {
             itemCount: controller.notifications.length,
             itemBuilder: (context, index) {
               final notification = controller.notifications[index];
-              return AppReveal(
-                delay: AppReveal.step(index),
-                child: _NotificationTile(
-                  notification: notification,
-                  onTap: () async {
-                    if (!notification.isRead) {
-                      await controller.markAsRead(index);
-                    }
-                    // `await` dan keyin ekran yopilgan boʻlishi mumkin.
-                    if (!context.mounted) return;
-                    if (notification.postId != null) {
-                      try {
-                        final post = await Get.find<ApiController>()
-                            .fetchPostDetail(notification.postId!);
-                        if (post != null) {
-                          Get.to(() => PostDetailScreen(post: post));
-                          return;
+              final date = notification.createdAt;
+              final day =
+                  date == null
+                      ? 'Oldingi'
+                      : '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
+              final previous =
+                  index == 0
+                      ? null
+                      : controller.notifications[index - 1].createdAt;
+              final previousDay =
+                  previous == null
+                      ? 'Oldingi'
+                      : '${previous.day.toString().padLeft(2, '0')}.${previous.month.toString().padLeft(2, '0')}.${previous.year}';
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (index == 0 || day != previousDay)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 12, 4, 10),
+                      child: Text(
+                        day,
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                    ),
+                  AppReveal(
+                    delay: AppReveal.step(index),
+                    child: _NotificationTile(
+                      notification: notification,
+                      onTap: () async {
+                        if (!notification.isRead) {
+                          await controller.markAsRead(index);
                         }
-                      } catch (_) {
+                        // `await` dan keyin ekran yopilgan boʻlishi mumkin.
+                        if (!context.mounted) return;
+                        if (notification.postId != null) {
+                          try {
+                            final post = await Get.find<ApiController>()
+                                .fetchPostDetail(notification.postId!);
+                            if (post != null) {
+                              Get.to(() => PostDetailScreen(post: post));
+                              return;
+                            }
+                          } catch (_) {
+                            if (context.mounted) {
+                              Get.snackbar(
+                                'E’lon ochilmadi',
+                                'Qayta urinib ko‘ring',
+                              );
+                            }
+                          }
+                        }
                         if (context.mounted) {
-                          Get.snackbar('E’lon ochilmadi', 'Qayta urinib ko‘ring');
+                          _showNotificationBottomSheet(notification, context);
                         }
-                      }
-                    }
-                    if (context.mounted) {
-                      _showNotificationBottomSheet(notification, context);
-                    }
-                  },
-                ),
+                      },
+                    ),
+                  ),
+                ],
               );
             },
           ),
@@ -322,6 +363,7 @@ class Notification {
   final String title;
   final String description;
   final String time;
+  final DateTime? createdAt;
   bool isRead;
   final int? postId;
 
@@ -330,6 +372,7 @@ class Notification {
     required this.title,
     required this.description,
     required this.time,
+    this.createdAt,
     this.isRead = false,
     this.postId,
   });

@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 import '../../../core/utils/breakpoints.dart';
 import '../../../common/widgets/app_ui.dart';
+import '../../../common/widgets/premium_components.dart';
 import '../../../common/widgets/map_attribution.dart';
 import '../../../config/theme/app_colors.dart';
 import '../../../config/theme/app_dimensions.dart';
@@ -43,6 +44,8 @@ class _PostDetailScreenState extends State<PostDetailScreen>
   late final PostDetailController controller;
   late final AnimatedMapController mapController;
   Map<String, dynamic>? serviceSummary;
+  bool serviceSummaryLoading = false;
+  bool serviceSummaryFailed = false;
   Map<String, dynamic>? myReport;
 
   @override
@@ -63,18 +66,34 @@ class _PostDetailScreenState extends State<PostDetailScreen>
     }
     ApiController().fetchPostById(widget.post.id!.toInt());
     if (funcController.getToken()?.isNotEmpty == true) {
-      apiController.fetchMyPostReport(widget.post.id!.toInt()).then((report) {
-        if (mounted) setState(() => myReport = report);
-      }).catchError((_) {});
+      apiController
+          .fetchMyPostReport(widget.post.id!.toInt())
+          .then((report) {
+            if (mounted) setState(() => myReport = report);
+          })
+          .catchError((_) {});
     }
     final providerId = widget.post.serviceProvider?.id;
     if (widget.post.postType == 'SERVICE' && providerId != null) {
-      apiController
-          .fetchServiceProviderSummary(providerId)
-          .then((value) {
-            if (mounted) setState(() => serviceSummary = value);
-          })
-          .catchError((_) {});
+      serviceSummaryLoading = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadServiceSummary(providerId);
+      });
+    }
+  }
+
+  Future<void> _loadServiceSummary(int providerId) async {
+    setState(() {
+      serviceSummaryLoading = true;
+      serviceSummaryFailed = false;
+    });
+    try {
+      final value = await apiController.fetchServiceProviderSummary(providerId);
+      if (mounted) setState(() => serviceSummary = value);
+    } catch (_) {
+      if (mounted) setState(() => serviceSummaryFailed = true);
+    } finally {
+      if (mounted) setState(() => serviceSummaryLoading = false);
     }
   }
 
@@ -92,9 +111,7 @@ class _PostDetailScreenState extends State<PostDetailScreen>
       widget.post.location?.title,
       'O‘zbekiston',
     ].whereType<String>().where((value) => value.trim().isNotEmpty).join(', ');
-    final uri = Uri.https('www.openstreetmap.org', '/search', {
-      'query': area,
-    });
+    final uri = Uri.https('www.openstreetmap.org', '/search', {'query': area});
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       ShowToast.show('Xatolik', 'Xaritani ochib bo‘lmadi', 0, 0);
     }
@@ -117,67 +134,94 @@ class _PostDetailScreenState extends State<PostDetailScreen>
     String? error;
 
     Get.dialog(
-      StatefulBuilder(builder: (dialogContext, setDialogState) => _DialogShell(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Builder(
-              builder:
-                  (context) => Text(
-                    'Shikoyat qilish'.tr,
-                    style: Theme.of(context).textTheme.titleLarge,
+      StatefulBuilder(
+        builder:
+            (dialogContext, setDialogState) => _DialogShell(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Builder(
+                    builder:
+                        (context) => Text(
+                          'Shikoyat qilish'.tr,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
                   ),
-            ),
-            const SizedBox(height: 14),
-            // Shikoyat matnini yozish
-            TextField(
-              controller: complaintController,
-              maxLines: 4,
-              maxLength: 500,
-              // Chegara, toʼldirish va matn uslubi mavzudan keladi.
-              decoration: InputDecoration(
-                hintText: 'Shikoyat matnini kiriting'.tr,
+                  const SizedBox(height: 14),
+                  // Shikoyat matnini yozish
+                  TextField(
+                    controller: complaintController,
+                    maxLines: 4,
+                    maxLength: 500,
+                    // Chegara, toʼldirish va matn uslubi mavzudan keladi.
+                    decoration: InputDecoration(
+                      hintText: 'Shikoyat matnini kiriting'.tr,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  if (error != null)
+                    Text(
+                      error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  // Tugmalar
+                  _DialogActions(
+                    cancelLabel: 'Bekor qilish'.tr,
+                    onCancel: () {
+                      if (!submitting) {
+                        Navigator.of(dialogContext, rootNavigator: true).pop();
+                      }
+                    },
+                    confirmLabel: submitting ? 'Yuborilmoqda…' : 'Yuborish'.tr,
+                    onConfirm: () async {
+                      if (submitting) return;
+                      final message = complaintController.text.trim();
+                      if (message.isEmpty) {
+                        setDialogState(
+                          () => error = 'Iltimos, shikoyat matnini kiriting'.tr,
+                        );
+                        return;
+                      }
+                      if (funcController.getToken()?.isNotEmpty != true) {
+                        setDialogState(
+                          () =>
+                              error =
+                                  'Shikoyat yuborish uchun hisobingizga kiring.',
+                        );
+                        return;
+                      }
+                      setDialogState(() {
+                        submitting = true;
+                        error = null;
+                      });
+                      try {
+                        final report = await apiController.reportPost(
+                          postId,
+                          message,
+                        );
+                        if (mounted) setState(() => myReport = report);
+                        if (dialogContext.mounted)
+                          Navigator.of(
+                            dialogContext,
+                            rootNavigator: true,
+                          ).pop();
+                      } catch (_) {
+                        if (dialogContext.mounted)
+                          setDialogState(() {
+                            submitting = false;
+                            error =
+                                'Shikoyat yuborilmadi. Qayta urinib ko‘ring.';
+                          });
+                      }
+                    },
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 6),
-            if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            // Tugmalar
-            _DialogActions(
-              cancelLabel: 'Bekor qilish'.tr,
-              onCancel: () {
-                if (!submitting) {
-                  Navigator.of(dialogContext, rootNavigator: true).pop();
-                }
-              },
-              confirmLabel: submitting ? 'Yuborilmoqda…' : 'Yuborish'.tr,
-              onConfirm: () async {
-                if (submitting) return;
-                final message = complaintController.text.trim();
-                if (message.isEmpty) {
-                  setDialogState(() => error = 'Iltimos, shikoyat matnini kiriting'.tr);
-                  return;
-                }
-                if (funcController.getToken()?.isNotEmpty != true) {
-                  setDialogState(() => error = 'Shikoyat yuborish uchun hisobingizga kiring.');
-                  return;
-                }
-                setDialogState(() { submitting = true; error = null; });
-                try {
-                  final report = await apiController.reportPost(postId, message);
-                  if (mounted) setState(() => myReport = report);
-                  if (dialogContext.mounted) Navigator.of(dialogContext, rootNavigator: true).pop();
-                } catch (_) {
-                  if (dialogContext.mounted) setDialogState(() {
-                    submitting = false;
-                    error = 'Shikoyat yuborilmadi. Qayta urinib ko‘ring.';
-                  });
-                }
-              },
-            ),
-          ],
-        ),
-      )),
+      ),
     ).whenComplete(complaintController.dispose);
   }
 
@@ -280,279 +324,300 @@ class _PostDetailScreenState extends State<PostDetailScreen>
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-              Flexible(child: SingleChildScrollView(
-              controller: scrollController,
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Sarlavha va tugma
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Murojaat qilish'.tr,
-                        style: theme.textTheme.titleLarge,
-                      ),
-                      IconButton(
-                        onPressed:
-                            () =>
-                                Navigator.of(
-                                  context,
-                                  rootNavigator: true,
-                                ).pop(),
-                        icon: Icon(
-                          LucideIcons.x,
-                          color: colors.onSurface.withValues(alpha: 0.55),
-                          size: 19,
-                        ),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                        splashRadius: 20,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  // Resume tanlash
-                  Obx(() {
-                    // Show loading state while loading or when hasn't loaded yet
-                    if (isLoading.value) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 44),
-                        child: Column(
+                Flexible(
+                  child: SingleChildScrollView(
+                    controller: scrollController,
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Sarlavha va tugma
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(
-                                color: colors.primary,
-                                strokeWidth: 2,
-                              ),
-                            ),
-                            const SizedBox(height: 14),
                             Text(
-                              'Rezyumelar yuklanmoqda...'.tr,
-                              style: theme.textTheme.bodySmall?.copyWith(
+                              'Murojaat qilish'.tr,
+                              style: theme.textTheme.titleLarge,
+                            ),
+                            IconButton(
+                              onPressed:
+                                  () =>
+                                      Navigator.of(
+                                        context,
+                                        rootNavigator: true,
+                                      ).pop(),
+                              icon: Icon(
+                                LucideIcons.x,
                                 color: colors.onSurface.withValues(alpha: 0.55),
+                                size: 19,
                               ),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              splashRadius: 20,
                             ),
                           ],
                         ),
-                      );
-                    }
-                    // Show empty state only after loading is complete and resumes are empty
-                    if (funcController.resumes.isEmpty && hasLoaded.value) {
-                      return Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 28,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.onSurface.withValues(alpha: 0.035),
-                          borderRadius: BorderRadius.circular(
-                            AppTheme.radiusCard,
-                          ),
-                        ),
-                        child: Column(
-                          children: [
-                            Container(
-                              width: 54,
-                              height: 54,
+                        const SizedBox(height: 16),
+                        // Resume tanlash
+                        Obx(() {
+                          // Show loading state while loading or when hasn't loaded yet
+                          if (isLoading.value) {
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 44),
+                              child: Column(
+                                children: [
+                                  SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      color: colors.primary,
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  Text(
+                                    'Rezyumelar yuklanmoqda...'.tr,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: colors.onSurface.withValues(
+                                        alpha: 0.55,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
+                          // Show empty state only after loading is complete and resumes are empty
+                          if (funcController.resumes.isEmpty &&
+                              hasLoaded.value) {
+                            return Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 28,
+                              ),
                               decoration: BoxDecoration(
-                                color: colors.primary.withValues(alpha: 0.10),
-                                shape: BoxShape.circle,
+                                color: colors.onSurface.withValues(
+                                  alpha: 0.035,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  AppTheme.radiusCard,
+                                ),
                               ),
-                              child: Icon(
-                                LucideIcons.fileText,
-                                size: 22,
-                                color: colors.primary,
+                              child: Column(
+                                children: [
+                                  Container(
+                                    width: 54,
+                                    height: 54,
+                                    decoration: BoxDecoration(
+                                      color: colors.primary.withValues(
+                                        alpha: 0.10,
+                                      ),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      LucideIcons.fileText,
+                                      size: 22,
+                                      color: colors.primary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    'Rezyumelar mavjud emas'.tr,
+                                    style: theme.textTheme.titleMedium,
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Murojaat qilish uchun rezyume yaratishingiz kerak'
+                                        .tr,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: colors.onSurface.withValues(
+                                        alpha: 0.55,
+                                      ),
+                                      height: 1.45,
+                                    ),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  const SizedBox(height: 18),
+                                  AppButton(
+                                    label: 'Yangi rezyume qo‘shish'.tr,
+                                    leading: const Icon(LucideIcons.plus),
+                                    filled: true,
+                                    onPressed: () {
+                                      Navigator.of(
+                                        context,
+                                        rootNavigator: true,
+                                      ).pop();
+                                      Future.delayed(
+                                        const Duration(milliseconds: 300),
+                                        () {
+                                          Get.to(() => CreateResumeScreen());
+                                        },
+                                      );
+                                    },
+                                  ),
+                                ],
                               ),
+                            );
+                          }
+                          return SizedBox(
+                            height: (funcController.resumes.length * 96.0 + 44)
+                                .clamp(132.0, 260.0),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // Rezyume ro‘yxati sarlavhasi
+                                Row(
+                                  children: [
+                                    Icon(
+                                      LucideIcons.fileText,
+                                      size: 15,
+                                      color: colors.primary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Rezyume tanlang'.tr,
+                                      style: theme.textTheme.titleSmall,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.primary.withValues(
+                                          alpha: 0.12,
+                                        ),
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '${funcController.resumes.length}',
+                                        style: TextStyle(
+                                          color: colors.primary,
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                // Rezyume kartalari
+                                Expanded(
+                                  child: Obx(() {
+                                    // Trigger rebuild when selectedResumeId changes
+                                    selectedResumeId.value;
+                                    return ListView.separated(
+                                      shrinkWrap: true,
+                                      itemCount: funcController.resumes.length,
+                                      separatorBuilder:
+                                          (context, index) =>
+                                              const SizedBox(height: 10),
+                                      itemBuilder: (context, index) {
+                                        final resume =
+                                            funcController.resumes[index];
+                                        return _ResumeCard(
+                                          title: resume.title ?? 'Noma’lum'.tr,
+                                          content: resume.content,
+                                          educationCount:
+                                              resume.education?.length ?? 0,
+                                          experienceCount:
+                                              resume.experience?.length ?? 0,
+                                          createdAt:
+                                              resume.createdAt == null
+                                                  ? null
+                                                  : _formatDate(
+                                                    resume.createdAt!,
+                                                  ),
+                                          isSelected:
+                                              selectedResumeId.value ==
+                                              resume.id,
+                                          onTap:
+                                              () =>
+                                                  selectedResumeId.value =
+                                                      resume.id!,
+                                        );
+                                      },
+                                    );
+                                  }),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'Rezyumelar mavjud emas'.tr,
-                              style: theme.textTheme.titleMedium,
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Murojaat qilish uchun rezyume yaratishingiz kerak'
-                                  .tr,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.onSurface.withValues(alpha: 0.55),
-                                height: 1.45,
-                              ),
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 18),
-                            AppButton(
-                              label: 'Yangi rezyume qo‘shish'.tr,
-                              leading: const Icon(LucideIcons.plus),
-                              filled: true,
-                              onPressed: () {
-                                Navigator.of(
-                                  context,
-                                  rootNavigator: true,
-                                ).pop();
-                                Future.delayed(
-                                  const Duration(milliseconds: 300),
-                                  () {
-                                    Get.to(() => CreateResumeScreen());
-                                  },
+                          );
+                        }),
+                        const SizedBox(height: 16),
+                        // Xabar yozish
+                        TextField(
+                          key: messageFieldKey,
+                          controller: messageController,
+                          maxLength: 2000,
+                          maxLines: 3,
+                          textInputAction: TextInputAction.done,
+                          onTap: () {
+                            // Scroll to the message field when tapped
+                            Future.delayed(
+                              const Duration(milliseconds: 300),
+                              () {
+                                if (!scrollController.hasClients) return;
+                                scrollController.animateTo(
+                                  scrollController.position.maxScrollExtent,
+                                  duration: const Duration(milliseconds: 300),
+                                  curve: Curves.easeInOut,
                                 );
                               },
-                            ),
-                          ],
+                            );
+                          },
+                          onSubmitted: (_) {
+                            // Prevent page refresh and resume reload when done button is pressed
+                            // Use WidgetsBinding to ensure unfocus works properly
+                            WidgetsBinding.instance.focusManager.primaryFocus
+                                ?.unfocus();
+                          },
+                          // Chegara, toʼldirish va matn uslubi mavzudan keladi.
+                          decoration: InputDecoration(
+                            labelText: 'Xabar'.tr,
+                            hintText: 'Murojaat matnini kiriting...'.tr,
+                          ),
                         ),
-                      );
-                    }
-                    return SizedBox(
-                      height: (funcController.resumes.length * 96.0 + 44).clamp(
-                        132.0,
-                        260.0,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Rezyume ro‘yxati sarlavhasi
-                          Row(
-                            children: [
-                              Icon(
-                                LucideIcons.fileText,
-                                size: 15,
-                                color: colors.primary,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Rezyume tanlang'.tr,
-                                style: theme.textTheme.titleSmall,
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.primary.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Text(
-                                  '${funcController.resumes.length}',
-                                  style: TextStyle(
-                                    color: colors.primary,
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          // Rezyume kartalari
-                          Expanded(
-                            child: Obx(() {
-                              // Trigger rebuild when selectedResumeId changes
-                              selectedResumeId.value;
-                              return ListView.separated(
-                                shrinkWrap: true,
-                                itemCount: funcController.resumes.length,
-                                separatorBuilder:
-                                    (context, index) =>
-                                        const SizedBox(height: 10),
-                                itemBuilder: (context, index) {
-                                  final resume = funcController.resumes[index];
-                                  return _ResumeCard(
-                                    title: resume.title ?? 'Noma’lum'.tr,
-                                    content: resume.content,
-                                    educationCount:
-                                        resume.education?.length ?? 0,
-                                    experienceCount:
-                                        resume.experience?.length ?? 0,
-                                    createdAt:
-                                        resume.createdAt == null
-                                            ? null
-                                            : _formatDate(resume.createdAt!),
-                                    isSelected:
-                                        selectedResumeId.value == resume.id,
-                                    onTap:
-                                        () =>
-                                            selectedResumeId.value = resume.id!,
-                                  );
-                                },
-                              );
-                            }),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-                  const SizedBox(height: 16),
-                  // Xabar yozish
-                  TextField(
-                    key: messageFieldKey,
-                    controller: messageController,
-                    maxLength: 2000,
-                    maxLines: 3,
-                    textInputAction: TextInputAction.done,
-                    onTap: () {
-                      // Scroll to the message field when tapped
-                      Future.delayed(const Duration(milliseconds: 300), () {
-                        if (!scrollController.hasClients) return;
-                        scrollController.animateTo(
-                          scrollController.position.maxScrollExtent,
-                          duration: const Duration(milliseconds: 300),
-                          curve: Curves.easeInOut,
-                        );
-                      });
-                    },
-                    onSubmitted: (_) {
-                      // Prevent page refresh and resume reload when done button is pressed
-                      // Use WidgetsBinding to ensure unfocus works properly
-                      WidgetsBinding.instance.focusManager.primaryFocus
-                          ?.unfocus();
-                    },
-                    // Chegara, toʼldirish va matn uslubi mavzudan keladi.
-                    decoration: InputDecoration(
-                      labelText: 'Xabar'.tr,
-                      hintText: 'Murojaat matnini kiriting...'.tr,
+                      ],
                     ),
                   ),
-                 ],
-               ),
-             )),
-             const SizedBox(height: 12),
-             // Yuborish tugmasi klaviatura ochilganda ham ko‘rinadi.
-             _DialogActions(
-                    cancelLabel: 'Bekor qilish'.tr,
-                    onCancel:
-                        () => Navigator.of(context, rootNavigator: true).pop(),
-                    confirmLabel: 'Yuborish'.tr,
-                    confirmIcon: LucideIcons.send,
-                    onConfirm: () async {
-                      if (selectedResumeId.value == -1) {
-                        ShowToast.show(
-                          'Xatolik'.tr,
-                          'Iltimos, rezyume tanlang'.tr,
-                          1,
-                          1,
-                        );
-                        return;
-                      }
-                      final roomId = await apiController.createApplication(
-                        postId,
-                        messageController.text,
-                        selectedResumeId.value,
+                ),
+                const SizedBox(height: 12),
+                // Yuborish tugmasi klaviatura ochilganda ham ko‘rinadi.
+                _DialogActions(
+                  cancelLabel: 'Bekor qilish'.tr,
+                  onCancel:
+                      () => Navigator.of(context, rootNavigator: true).pop(),
+                  confirmLabel: 'Yuborish'.tr,
+                  confirmIcon: LucideIcons.send,
+                  onConfirm: () async {
+                    if (selectedResumeId.value == -1) {
+                      ShowToast.show(
+                        'Xatolik'.tr,
+                        'Iltimos, rezyume tanlang'.tr,
+                        1,
+                        1,
                       );
-                      if (!context.mounted || roomId == null) return;
-                      Navigator.of(context, rootNavigator: true).pop();
-                      final room = await apiController.fetchChatRoom(roomId);
-                      Get.toNamed(AppRoutes.messagesDetail, arguments: room);
-                    },
-                   ),
-             ],
+                      return;
+                    }
+                    final roomId = await apiController.createApplication(
+                      postId,
+                      messageController.text,
+                      selectedResumeId.value,
+                    );
+                    if (!context.mounted || roomId == null) return;
+                    Navigator.of(context, rootNavigator: true).pop();
+                    final room = await apiController.fetchChatRoom(roomId);
+                    Get.toNamed(AppRoutes.messagesDetail, arguments: room);
+                  },
+                ),
+              ],
             );
           },
         ),
@@ -615,7 +680,9 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                         mode: LaunchMode.externalApplication,
                       );
                       if (opened && widget.post.id != null) {
-                        await apiController.recordPhoneInterest(widget.post.id!);
+                        await apiController.recordPhoneInterest(
+                          widget.post.id!,
+                        );
                       }
                     } catch (_) {
                       Get.snackbar('Xatolik', 'Telefon ilovasi ochilmadi');
@@ -665,10 +732,16 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutBack,
                   child: Icon(
-                    isFavorite ? Icons.favorite : Icons.favorite_border,
+                    widget.post.postType == 'SERVICE'
+                        ? (isFavorite ? Icons.favorite : Icons.favorite_border)
+                        : (isFavorite
+                            ? LucideIcons.bookmarkCheck
+                            : LucideIcons.bookmark),
                     color:
                         isFavorite
-                            ? AppColors.red
+                            ? (widget.post.postType == 'SERVICE'
+                                ? AppColors.red
+                                : AppColors.primaryNavy)
                             : AppColors.textSecondaryColor,
                     size: 22,
                   ),
@@ -709,8 +782,10 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                         widget.post.pictureUrl?.isNotEmpty == true)
                       const Padding(
                         padding: EdgeInsets.only(bottom: 8),
-                        child: Text('Ustaning ish namunasi',
-                            style: TextStyle(fontWeight: FontWeight.w700)),
+                        child: Text(
+                          'Ustaning ish namunasi',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
                       ),
                     if (widget.post.pictureUrl != null &&
                         widget.post.pictureUrl!.isNotEmpty)
@@ -763,6 +838,8 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                     if (widget.post.postType == 'SERVICE') ...[
                       _serviceProviderSummary(context),
                       const SizedBox(height: 12),
+                      _serviceActions(context),
+                      const SizedBox(height: 12),
                     ],
                     // 3. Ish turi va bandlik turi — yorliqlar sifatida
                     Wrap(
@@ -812,7 +889,9 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                               const SizedBox(width: 9),
                               Expanded(
                                 child: Text(
-                                  '${widget.post.postType == 'SERVICE' ? 'Xizmat narxi'.tr : 'Oylik'.tr}: ${formatSalary(widget.post.salaryFrom)} – ${formatSalary(widget.post.salaryTo)} UZS',
+                                  widget.post.postType == 'SERVICE'
+                                      ? _servicePriceLabel()
+                                      : _jobSalaryLabel(),
                                   style: Theme.of(context).textTheme.titleMedium
                                       ?.copyWith(color: AppColors.primaryColor),
                                 ),
@@ -831,6 +910,29 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                                 widget.post.location?.title ??
                                 'Noma’lum tuman'.tr,
                           ),
+                          if (widget.post is Data &&
+                              (widget.post as Data).serviceScope != null) ...[
+                            const SizedBox(height: 10),
+                            _DetailRow(
+                              icon: LucideIcons.map,
+                              text: switch ((widget.post as Data)
+                                  .serviceScope) {
+                                'COUNTRY' => 'Xizmat hududi: Butun O‘zbekiston',
+                                'REGION' => 'Xizmat hududi: Butun viloyat',
+                                _ => 'Xizmat hududi: Shahar yoki tuman',
+                              },
+                            ),
+                          ],
+                          if (widget.post.postType == 'SERVICE' &&
+                              widget.post.serviceWorkHours?.trim().isNotEmpty ==
+                                  true) ...[
+                            const SizedBox(height: 10),
+                            _DetailRow(
+                              icon: LucideIcons.clock,
+                              text:
+                                  'Ish vaqti: ${widget.post.serviceWorkHours}',
+                            ),
+                          ],
                           if (widget.post.createdAt != null) ...[
                             const SizedBox(height: 10),
                             _DetailRow(
@@ -844,6 +946,8 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                     ),
                     SizedBox(height: AppDimensions.paddingMedium),
                     // 6. Tavsif
+                    if (widget.post.postType != 'SERVICE')
+                      _SectionLabel(text: 'Ish tavsifi va talablar'.tr),
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(14),
@@ -867,8 +971,10 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                     ),
                     SizedBox(height: AppDimensions.paddingMedium),
                     // 7. Bog‘lanish uchun
-                    _SectionLabel(text: 'Bog‘lanish uchun'.tr),
-                    if (widget.post.phoneNumber != null)
+                    if (widget.post.postType != 'SERVICE')
+                      _SectionLabel(text: 'Bog‘lanish uchun'.tr),
+                    if (widget.post.postType != 'SERVICE' &&
+                        widget.post.phoneNumber != null)
                       _ContactTile(
                         icon: LucideIcons.phone,
                         text:
@@ -886,7 +992,8 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                           }
                         },
                       ),
-                    if (widget.post.email != null)
+                    if (widget.post.postType != 'SERVICE' &&
+                        widget.post.email != null)
                       _ContactTile(
                         icon: LucideIcons.mail,
                         text: widget.post.email!,
@@ -903,60 +1010,60 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                         },
                       ),
                     SizedBox(height: AppDimensions.paddingMedium),
-                    AnimationConfiguration.staggeredList(
-                      position: 10, // Mos index
-                      duration: const Duration(milliseconds: 200),
-                      child: SlideAnimation(
-                        verticalOffset: 30.0,
-                        child: FadeInAnimation(
-                          child: AppButton(
-                            label:
-                                widget.post.postType == 'SERVICE'
-                                    ? 'Xizmatga buyurtma berish'.tr
-                                    : 'Murojaat qilish'.tr,
-                            leading: const Icon(LucideIcons.send),
-                            filled: true,
-                            onPressed: () async {
-                              if (funcController.globalToken.value.isNotEmpty) {
-                                if (widget.post.postType == 'SERVICE') {
-                                  _showServiceOrderDialog(
-                                    context,
-                                    widget.post.id!.toInt(),
-                                  );
-                                } else {
-                                  try {
-                                    final room = await apiController
-                                        .findChatForPost(widget.post.id!);
-                                    if (!context.mounted) return;
-                                    if (room != null) {
-                                      Get.toNamed(
-                                        AppRoutes.messagesDetail,
-                                        arguments: room,
-                                      );
-                                    } else {
-                                      _showApplicationDialog(
-                                        context,
-                                        apiController,
-                                        widget.post.id!,
-                                      );
-                                    }
-                                  } catch (_) {
-                                    if (context.mounted) {
-                                      Get.snackbar(
-                                        'Xatolik',
-                                        'Suhbat tekshirilmadi. Qayta urinib ko‘ring.',
-                                      );
+                    if (widget.post.postType != 'SERVICE')
+                      AnimationConfiguration.staggeredList(
+                        position: 10, // Mos index
+                        duration: const Duration(milliseconds: 200),
+                        child: SlideAnimation(
+                          verticalOffset: 30.0,
+                          child: FadeInAnimation(
+                            child: PremiumButton(
+                              label: 'Ariza yuborish'.tr,
+                              icon: LucideIcons.send,
+                              onPressed: () async {
+                                if (funcController
+                                    .globalToken
+                                    .value
+                                    .isNotEmpty) {
+                                  if (widget.post.postType == 'SERVICE') {
+                                    _showServiceOrderDialog(
+                                      context,
+                                      widget.post.id!.toInt(),
+                                    );
+                                  } else {
+                                    try {
+                                      final room = await apiController
+                                          .findChatForPost(widget.post.id!);
+                                      if (!context.mounted) return;
+                                      if (room != null) {
+                                        Get.toNamed(
+                                          AppRoutes.messagesDetail,
+                                          arguments: room,
+                                        );
+                                      } else {
+                                        _showApplicationDialog(
+                                          context,
+                                          apiController,
+                                          widget.post.id!,
+                                        );
+                                      }
+                                    } catch (_) {
+                                      if (context.mounted) {
+                                        Get.snackbar(
+                                          'Xatolik',
+                                          'Suhbat tekshirilmadi. Qayta urinib ko‘ring.',
+                                        );
+                                      }
                                     }
                                   }
+                                } else {
+                                  _showLoginPromptDialog(context);
                                 }
-                              } else {
-                                _showLoginPromptDialog(context);
-                              }
-                            },
+                              },
+                            ),
                           ),
                         ),
                       ),
-                    ),
                     SizedBox(height: AppDimensions.paddingMedium),
                     // 8. Foydalanuvchi ismi
                     _SectionLabel(text: 'E’lon egasi'.tr),
@@ -1030,160 +1137,181 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                           funcController.globalToken.value.isNotEmpty
                               ? controller.selectedLocation.value == null
                                   ? ListTile(
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(
-                                          AppTheme.radiusCard,
-                                        ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        AppTheme.radiusCard,
                                       ),
-                                      tileColor: colors.surfaceContainer,
-                                      leading: Icon(LucideIcons.mapPin,
-                                          color: colors.primary),
-                                      title: Text(widget.post.district?.name ??
+                                    ),
+                                    tileColor: colors.surfaceContainer,
+                                    leading: Icon(
+                                      LucideIcons.mapPin,
+                                      color: colors.primary,
+                                    ),
+                                    title: Text(
+                                      widget.post.district?.name ??
                                           widget.post.district?.region?.name ??
                                           widget.post.location?.title ??
-                                          'Joylashuv'),
-                                      subtitle: const Text('Xaritada ko‘rish'),
-                                      trailing: const Icon(LucideIcons.chevronRight),
-                                      onTap: _openAreaOnMap,
-                                    )
+                                          'Joylashuv',
+                                    ),
+                                    subtitle: const Text('Xaritada ko‘rish'),
+                                    trailing: const Icon(
+                                      LucideIcons.chevronRight,
+                                    ),
+                                    onTap: _openAreaOnMap,
+                                  )
                                   : Container(
-                                clipBehavior: Clip.antiAlias,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(
-                                    AppTheme.radiusCard,
-                                  ),
-                                  border: Border.all(
-                                    color: colors.onSurface.withValues(
-                                      alpha: 0.08,
-                                    ),
-                                  ),
-                                ),
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.translucent,
-                                  onTap: () {
-                                    final location =
-                                        controller.selectedLocation.value;
-                                    if (location != null) {
-                                      MapLauncherBottomSheet.show(
-                                        context: context,
-                                        coordinates: location,
-                                        title:
-                                            widget.post.district?.name ??
-                                            widget.post.location?.title ??
-                                            'Joylashuv',
-                                      );
-                                    }
-                                  },
-                                  child: SizedBox(
-                                    height: Responsive.scaleHeight(
-                                      300,
-                                      context,
-                                    ),
-                                    child: FlutterMap(
-                                      mapController:
-                                          mapController.mapController,
-                                      options: MapOptions(
-                                        initialCenter:
-                                            controller.selectedLocation.value ??
-                                            LatLng(41.3111, 69.2401),
-                                        initialZoom:
-                                            controller.currentZoom.value,
-                                        onMapReady: () {
-                                          controller.isMapReady.value = true;
-                                        },
-                                        onTap: (tapPosition, point) {
-                                          final location =
-                                              controller.selectedLocation.value;
-                                          if (location != null) {
-                                            MapLauncherBottomSheet.show(
-                                              context: context,
-                                              coordinates: location,
-                                              title:
-                                                  widget.post.district?.name ??
-                                                  widget.post.location?.title ??
-                                                  'Joylashuv',
-                                            );
-                                          }
-                                        },
-                                        interactionOptions:
-                                            const InteractionOptions(
-                                              flags: InteractiveFlag.none,
-                                            ),
+                                    clipBehavior: Clip.antiAlias,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(
+                                        AppTheme.radiusCard,
                                       ),
-                                      children: [
-                                        TileLayer(
-                                          urlTemplate:
-                                              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                                          userAgentPackageName:
-                                              'torex.top.ishtopchi',
-                                          tileProvider: NetworkTileProvider(
-                                            headers: {
-                                              'User-Agent':
-                                                  'IshTopchi/1.1.3 (+https://ishtopchi.uz)',
-                                            },
-                                          ),
+                                      border: Border.all(
+                                        color: colors.onSurface.withValues(
+                                          alpha: 0.08,
                                         ),
-                                        Obx(
-                                          () => MarkerLayer(
-                                            markers: [
-                                              if (controller
-                                                      .currentLocation
-                                                      .value !=
-                                                  null)
-                                                Marker(
-                                                  width: 38.0,
-                                                  height: 38.0,
-                                                  point:
-                                                      controller
-                                                          .currentLocation
-                                                          .value!,
-                                                  child: const AppMapPin(
-                                                    accent: false,
-                                                  ),
+                                      ),
+                                    ),
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.translucent,
+                                      onTap: () {
+                                        final location =
+                                            controller.selectedLocation.value;
+                                        if (location != null) {
+                                          MapLauncherBottomSheet.show(
+                                            context: context,
+                                            coordinates: location,
+                                            title:
+                                                widget.post.district?.name ??
+                                                widget.post.location?.title ??
+                                                'Joylashuv',
+                                          );
+                                        }
+                                      },
+                                      child: SizedBox(
+                                        height: Responsive.scaleHeight(
+                                          300,
+                                          context,
+                                        ),
+                                        child: FlutterMap(
+                                          mapController:
+                                              mapController.mapController,
+                                          options: MapOptions(
+                                            initialCenter:
+                                                controller
+                                                    .selectedLocation
+                                                    .value ??
+                                                LatLng(41.3111, 69.2401),
+                                            initialZoom:
+                                                controller.currentZoom.value,
+                                            onMapReady: () {
+                                              controller.isMapReady.value =
+                                                  true;
+                                            },
+                                            onTap: (tapPosition, point) {
+                                              final location =
+                                                  controller
+                                                      .selectedLocation
+                                                      .value;
+                                              if (location != null) {
+                                                MapLauncherBottomSheet.show(
+                                                  context: context,
+                                                  coordinates: location,
+                                                  title:
+                                                      widget
+                                                          .post
+                                                          .district
+                                                          ?.name ??
+                                                      widget
+                                                          .post
+                                                          .location
+                                                          ?.title ??
+                                                      'Joylashuv',
+                                                );
+                                              }
+                                            },
+                                            interactionOptions:
+                                                const InteractionOptions(
+                                                  flags: InteractiveFlag.none,
                                                 ),
-                                              Marker(
-                                                width: 38.0,
-                                                height: 38.0,
-                                                point:
-                                                    controller
-                                                        .selectedLocation
-                                                        .value ??
-                                                    LatLng(41.3111, 69.2401),
-                                                child: GestureDetector(
-                                                  onTap: () {
-                                                    final location =
+                                          ),
+                                          children: [
+                                            TileLayer(
+                                              urlTemplate:
+                                                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                              userAgentPackageName:
+                                                  'torex.top.ishtopchi',
+                                              tileProvider: NetworkTileProvider(
+                                                headers: {
+                                                  'User-Agent':
+                                                      'IshTopchi/1.1.3 (+https://ishtopchi.uz)',
+                                                },
+                                              ),
+                                            ),
+                                            Obx(
+                                              () => MarkerLayer(
+                                                markers: [
+                                                  if (controller
+                                                          .currentLocation
+                                                          .value !=
+                                                      null)
+                                                    Marker(
+                                                      width: 38.0,
+                                                      height: 38.0,
+                                                      point:
+                                                          controller
+                                                              .currentLocation
+                                                              .value!,
+                                                      child: const AppMapPin(
+                                                        accent: false,
+                                                      ),
+                                                    ),
+                                                  Marker(
+                                                    width: 38.0,
+                                                    height: 38.0,
+                                                    point:
                                                         controller
                                                             .selectedLocation
-                                                            .value;
-                                                    if (location != null) {
-                                                      MapLauncherBottomSheet.show(
-                                                        context: context,
-                                                        coordinates: location,
-                                                        title:
-                                                            widget
-                                                                .post
-                                                                .district
-                                                                ?.name ??
-                                                            widget
-                                                                .post
-                                                                .location
-                                                                ?.title ??
-                                                            'Joylashuv',
-                                                      );
-                                                    }
-                                                  },
-                                                  child: const AppMapPin(),
-                                                ),
+                                                            .value ??
+                                                        LatLng(
+                                                          41.3111,
+                                                          69.2401,
+                                                        ),
+                                                    child: GestureDetector(
+                                                      onTap: () {
+                                                        final location =
+                                                            controller
+                                                                .selectedLocation
+                                                                .value;
+                                                        if (location != null) {
+                                                          MapLauncherBottomSheet.show(
+                                                            context: context,
+                                                            coordinates:
+                                                                location,
+                                                            title:
+                                                                widget
+                                                                    .post
+                                                                    .district
+                                                                    ?.name ??
+                                                                widget
+                                                                    .post
+                                                                    .location
+                                                                    ?.title ??
+                                                                'Joylashuv',
+                                                          );
+                                                        }
+                                                      },
+                                                      child: const AppMapPin(),
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
-                                            ],
-                                          ),
+                                            ),
+                                            const AppMapAttribution(),
+                                          ],
                                         ),
-                                        const AppMapAttribution(),
-                                      ],
+                                      ),
                                     ),
-                                  ),
-                                ),
-                              )
+                                  )
                               : const SizedBox.shrink(),
                     ),
                     SizedBox(height: AppDimensions.paddingLarge),
@@ -1206,35 +1334,67 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                           text: '${widget.post.views ?? 0} ${'ko‘rish'.tr}',
                         ),
                         const Spacer(),
-                        TextButton.icon(
-                          onPressed: myReport?['status'] == 'PENDING'
-                              ? null
-                              : () => _showComplaintDialog(
-                                context,
-                                apiController,
-                                widget.post.id!,
+                        if (widget.post.postType == 'SERVICE')
+                          TextButton.icon(
+                            onPressed:
+                                myReport?['status'] == 'PENDING'
+                                    ? null
+                                    : () => _showComplaintDialog(
+                                      context,
+                                      apiController,
+                                      widget.post.id!,
+                                    ),
+                            icon: const Icon(LucideIcons.circleAlert, size: 15),
+                            label: Text(
+                              myReport == null
+                                  ? 'Shikoyat qilish'.tr
+                                  : switch (myReport!['status']) {
+                                    'RESOLVED' => 'Shikoyat ko‘rib chiqildi',
+                                    'REJECTED' => 'Shikoyat rad etildi',
+                                    _ => 'Shikoyat ko‘rib chiqilmoqda',
+                                  },
+                            ),
+                            style: TextButton.styleFrom(
+                              foregroundColor: colors.error,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
                               ),
-                          icon: const Icon(LucideIcons.circleAlert, size: 15),
-                          label: Text(myReport == null
-                              ? 'Shikoyat qilish'.tr
-                              : switch (myReport!['status']) {
-                                  'RESOLVED' => 'Shikoyat ko‘rib chiqildi',
-                                  'REJECTED' => 'Shikoyat rad etildi',
-                                  _ => 'Shikoyat ko‘rib chiqilmoqda',
-                                }),
-                          style: TextButton.styleFrom(
-                            foregroundColor: colors.error,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            minimumSize: const Size(0, 34),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            textStyle: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
+                              minimumSize: const Size(0, 34),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              textStyle: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                           ),
-                        ),
                       ],
                     ),
+                    if (widget.post.postType != 'SERVICE') ...[
+                      const SizedBox(height: 10),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: PremiumButton(
+                          label:
+                              myReport == null
+                                  ? 'Shikoyat qilish'.tr
+                                  : switch (myReport!['status']) {
+                                    'RESOLVED' => 'Shikoyat ko‘rib chiqildi',
+                                    'REJECTED' => 'Shikoyat rad etildi',
+                                    _ => 'Shikoyat ko‘rib chiqilmoqda',
+                                  },
+                          kind: PremiumButtonKind.report,
+                          expand: false,
+                          onPressed:
+                              myReport?['status'] == 'PENDING'
+                                  ? null
+                                  : () => _showComplaintDialog(
+                                    context,
+                                    apiController,
+                                    widget.post.id!,
+                                  ),
+                        ),
+                      ),
+                    ],
                     SizedBox(height: AppDimensions.paddingLarge),
                   ],
                 ),
@@ -1322,71 +1482,273 @@ class _PostDetailScreenState extends State<PostDetailScreen>
     });
   }
 
+  String _servicePriceLabel() {
+    final from = widget.post.salaryFrom;
+    final to = widget.post.salaryTo;
+    if (widget.post.servicePriceType == 'NEGOTIABLE' ||
+        from == null ||
+        from.isEmpty) {
+      return 'Narx kelishiladi';
+    }
+    if (to == null || to.isEmpty || to == from) {
+      return 'Narxi: ${formatSalary(from)} UZS';
+    }
+    return 'Narxi: ${formatSalary(from)} – ${formatSalary(to)} UZS';
+  }
+
+  String _jobSalaryLabel() {
+    final from = widget.post.salaryFrom;
+    final to = widget.post.salaryTo;
+    if ((from == null || from.isEmpty) && (to == null || to.isEmpty)) {
+      return 'Kelishiladi';
+    }
+    if (from == null || from.isEmpty) {
+      return 'Oylik: ${formatSalary(to)} UZS gacha';
+    }
+    if (to == null || to.isEmpty) {
+      return 'Oylik: ${formatSalary(from)} UZS dan';
+    }
+    if (from == to) return 'Oylik: ${formatSalary(from)} UZS';
+    return 'Oylik: ${formatSalary(from)} – ${formatSalary(to)} UZS';
+  }
+
+  Future<void> _openServiceChat(BuildContext context) async {
+    if (funcController.getToken()?.isNotEmpty != true) {
+      _showLoginPromptDialog(context);
+      return;
+    }
+    final providerUserId = widget.post.user?.id;
+    final myId = funcController.userMe.value.data?.id;
+    try {
+      final existing = await apiController.findChatForPost(widget.post.id!);
+      if (existing != null) {
+        Get.toNamed(AppRoutes.messagesDetail, arguments: existing);
+        return;
+      }
+      final rooms = (await apiController.fetchChatRooms()).data.otherRooms;
+      for (final room in rooms) {
+        if (providerUserId != null &&
+            myId != null &&
+            {
+              room.user1.id,
+              room.user2.id,
+            }.containsAll({providerUserId, myId})) {
+          Get.toNamed(AppRoutes.messagesDetail, arguments: room);
+          return;
+        }
+      }
+      Get.snackbar(
+        'Suhbat topilmadi',
+        'Bu usta bilan yangi chatni boshlash imkoniyati hozircha mavjud emas.',
+      );
+    } catch (_) {
+      Get.snackbar('Suhbat ochilmadi', 'Qayta urinib ko‘ring.');
+    }
+  }
+
+  Widget _serviceActions(BuildContext context) {
+    final phone = widget.post.phoneNumber;
+    final unavailable =
+        widget.post.serviceAvailability == 'BUSY' ||
+        widget.post.serviceAvailability == 'INACTIVE' ||
+        serviceSummary?['profile']?['availability'] == 'BUSY' ||
+        serviceSummary?['profile']?['availability'] == 'INACTIVE';
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: PremiumButton(
+                label: 'Qo‘ng‘iroq',
+                icon: LucideIcons.phone,
+                secondary: true,
+                onPressed:
+                    phone == null || phone.isEmpty
+                        ? null
+                        : () {
+                          if (funcController.getToken()?.isNotEmpty == true) {
+                            _showPhoneActions(context, phone);
+                          } else {
+                            _showLoginPromptDialog(context);
+                          }
+                        },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: PremiumButton(
+                label: 'Chatda yozish',
+                icon: LucideIcons.messageCircle,
+                secondary: true,
+                onPressed: () => _openServiceChat(context),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        PremiumButton(
+          label:
+              unavailable ? 'Hozir buyurtma qabul qilmaydi' : 'Buyurtma berish',
+          icon: LucideIcons.send,
+          onPressed:
+              unavailable
+                  ? null
+                  : () {
+                    if (funcController.getToken()?.isNotEmpty == true) {
+                      _showServiceOrderDialog(context, widget.post.id!);
+                    } else {
+                      _showLoginPromptDialog(context);
+                    }
+                  },
+        ),
+      ],
+    );
+  }
+
   Widget _serviceProviderSummary(BuildContext context) {
     final profile = serviceSummary?['profile'] as Map<String, dynamic>?;
+    final listingState = widget.post.serviceAvailability;
+    final profileState =
+        profile?['availability']?.toString() ??
+        widget.post.serviceProvider?.availability;
     final state =
-        '${widget.post.serviceAvailability ?? profile?['availability'] ?? widget.post.serviceProvider?.availability ?? 'INACTIVE'}';
+        listingState == 'INACTIVE' || profileState == 'INACTIVE'
+            ? 'INACTIVE'
+            : listingState == 'BUSY' || profileState == 'BUSY'
+            ? 'BUSY'
+            : listingState ?? profileState;
     final complete = serviceSummary?['completed_services'];
     final rating = serviceSummary?['average_rating'];
-    final label = switch (state) {
-      'AVAILABLE' => '🟢 Bo‘shman — buyurtma qabul qiladi',
-      'BUSY' => '🟡 Bandman',
-      _ => '⚪ Hozir faol emas',
-    };
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: AppColors.cardColor,
-        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-        border: Border.all(color: AppColors.textColor.withValues(alpha: .08)),
-      ),
+    final ratingValue =
+        rating is num ? rating.toDouble() : double.tryParse('$rating');
+    final count = serviceSummary?['review_count'];
+    final experience =
+        profile?['experience_years'] ??
+        (widget.post is Data
+            ? (widget.post as Data).serviceExperienceYears
+            : null) ??
+        widget.post.serviceProvider?.experienceYears;
+    final name =
+        '${widget.post.user?.firstName ?? ''} ${widget.post.user?.lastName ?? ''}'
+            .trim();
+    final picture = widget.post.user?.profilePicture;
+    final reviews = serviceSummary?['recent_reviews'];
+    return PremiumCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: Theme.of(
-              context,
-            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 26,
+                backgroundImage:
+                    picture == null
+                        ? null
+                        : NetworkImage(funcController.getProfileUrl(picture)),
+                child: picture == null ? const Icon(LucideIcons.user) : null,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            name.isEmpty ? 'Xizmat ko‘rsatuvchi' : name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        if (widget.post.user?.verified == true) ...[
+                          const SizedBox(width: 5),
+                          const Icon(
+                            LucideIcons.badgeCheck,
+                            size: 18,
+                            color: AppColors.accentBlue,
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (profile?['specialty']?.toString().isNotEmpty == true)
+                      Text(
+                        '${profile!['specialty']}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          if ((profile?['specialty'] ??
-                  widget.post.serviceProvider?.specialty) !=
-              null)
-            Text(
-              'Mutaxassislik: ${profile?['specialty'] ?? widget.post.serviceProvider?.specialty}',
+          const SizedBox(height: 12),
+          if (state != null)
+            PremiumStatusBadge(
+              label:
+                  state == 'AVAILABLE'
+                      ? 'Bo‘shman'
+                      : state == 'BUSY'
+                      ? 'Bandman'
+                      : 'Faol emas',
+              color:
+                  state == 'AVAILABLE'
+                      ? AppColors.success
+                      : state == 'BUSY'
+                      ? AppColors.warning
+                      : AppColors.secondaryText,
             ),
-          if (profile?['experience_years'] != null)
-            Text('Tajriba: ${profile!['experience_years']} yil'),
+          if (serviceSummaryLoading) ...[
+            const SizedBox(height: 12),
+            const LinearProgressIndicator(),
+          ],
+          if (serviceSummaryFailed) ...[
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed:
+                  widget.post.serviceProvider?.id == null
+                      ? null
+                      : () =>
+                          _loadServiceSummary(widget.post.serviceProvider!.id!),
+              icon: const Icon(LucideIcons.refreshCw),
+              label: const Text('Usta ma’lumotlarini qayta yuklash'),
+            ),
+          ],
+          if (ratingValue != null ||
+              complete != null ||
+              experience != null) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 14,
+              runSpacing: 8,
+              children: [
+                if (ratingValue != null)
+                  PremiumRating(
+                    value: ratingValue,
+                    count: count is num ? count.toInt() : null,
+                  ),
+                if (complete != null) Text('$complete ta xizmat bajarilgan'),
+                if (experience != null) Text('Tajriba: $experience yil'),
+              ],
+            ),
+          ],
           if (profile?['bio']?.toString().trim().isNotEmpty == true) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: 10),
             Text(profile!['bio'].toString()),
           ],
-          if (complete != null) ...[
-            const SizedBox(height: 5),
+          if (reviews is List && reviews.isNotEmpty) ...[
+            const Divider(height: 24),
             Text(
-              rating == null
-                  ? '$complete ta xizmat bajarilgan'
-                  : '⭐ $rating · $complete ta yakunlangan xizmat',
+              'Mijozlar sharhlari',
+              style: Theme.of(context).textTheme.titleSmall,
             ),
-          ],
-          if (serviceSummary?['recent_reviews'] is List &&
-              (serviceSummary!['recent_reviews'] as List).isNotEmpty) ...[
-            const Divider(height: 20),
-            Text(
-              'Oxirgi sharhlar'.tr,
-              style: Theme.of(
-                context,
-              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 6),
-            for (final review in (serviceSummary!['recent_reviews'] as List)
-                .take(3))
+            const SizedBox(height: 8),
+            for (final review in reviews.take(3))
               Padding(
-                padding: const EdgeInsets.only(bottom: 5),
+                padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
-                  '${review['rating'] == null ? '' : '⭐ ${review['rating']}  '}${review['comment']?.toString().trim().isNotEmpty == true ? review['comment'] : 'Izoh qoldirilmagan'.tr}',
-                  maxLines: 2,
+                  '${review['rating'] == null ? '' : '${review['rating']} ★  '}${review['comment']?.toString().trim().isNotEmpty == true ? review['comment'] : 'Izoh qoldirilmagan'}',
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -1428,8 +1790,10 @@ class _DialogShell extends StatelessWidget {
     if (maxHeightFactor != null) {
       content = ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: (media.size.height - media.viewInsets.bottom - 48)
-              .clamp(180.0, media.size.height * maxHeightFactor!),
+          maxHeight: (media.size.height - media.viewInsets.bottom - 48).clamp(
+            180.0,
+            media.size.height * maxHeightFactor!,
+          ),
         ),
         child: content,
       );
@@ -1722,6 +2086,8 @@ class _ContactTileState extends State<_ContactTile> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final radius = BorderRadius.circular(AppTheme.radiusControl);
+    final accent =
+        widget.icon == LucideIcons.phone ? AppColors.success : colors.primary;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -1730,7 +2096,7 @@ class _ContactTileState extends State<_ContactTile> {
         duration: const Duration(milliseconds: 150),
         curve: Curves.easeOut,
         child: Material(
-          color: colors.onSurface.withValues(alpha: 0.035),
+          color: accent.withValues(alpha: 0.07),
           borderRadius: radius,
           child: InkWell(
             onTap: widget.onTap,
@@ -1738,13 +2104,13 @@ class _ContactTileState extends State<_ContactTile> {
             onTapUp: (_) => _setPressed(false),
             onTapCancel: () => _setPressed(false),
             borderRadius: radius,
-            splashColor: colors.primary.withValues(alpha: 0.07),
-            highlightColor: colors.primary.withValues(alpha: 0.04),
+            splashColor: accent.withValues(alpha: 0.10),
+            highlightColor: accent.withValues(alpha: 0.05),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
               child: Row(
                 children: [
-                  Icon(widget.icon, size: 17, color: colors.primary),
+                  Icon(widget.icon, size: 17, color: accent),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
