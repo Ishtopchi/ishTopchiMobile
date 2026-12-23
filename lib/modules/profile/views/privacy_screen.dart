@@ -1,3 +1,4 @@
+import 'account_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -18,7 +19,7 @@ class PrivacyScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
-    return AppScreen(
+    return AccountPage(
       title: 'Xavfsizlik va Maxfiylik'.tr,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),

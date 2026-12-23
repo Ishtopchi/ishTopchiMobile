@@ -1,3 +1,6 @@
+import '../../profile/views/account_ui.dart' show accountBar;
+import '../quick_assist.dart';
+import '../voice_input.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -10,7 +13,9 @@ import '../../../controllers/funcController.dart';
 import '../../main/views/post_detail_screen.dart';
 
 class AiAssistantScreen extends StatefulWidget {
-  const AiAssistantScreen({super.key});
+  final bool resume;
+
+  const AiAssistantScreen({super.key, this.resume = false});
 
   @override
   State<AiAssistantScreen> createState() => _AiAssistantScreenState();
@@ -18,9 +23,11 @@ class AiAssistantScreen extends StatefulWidget {
 
 class _AiAssistantScreenState extends State<AiAssistantScreen> {
   final _api = Get.find<ApiController>();
+  final _focus = FocusNode();
   final _input = TextEditingController();
   final _scroll = ScrollController();
   List<Map<String, dynamic>> _messages = [];
+
   bool _loading = true;
   bool _sending = false;
   bool _enabled = false;
@@ -35,6 +42,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
 
   @override
   void dispose() {
+    _focus.dispose();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -47,8 +55,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
         final detail = body['message'];
         return detail is List ? detail.join(', ') : '$detail';
       }
-      if (error.response?.statusCode == 429)
+      if (error.response?.statusCode == 429) {
         return 'Bugungi limit tugadi. Ertaga yana urinib ko‘ring.';
+      }
     }
     return 'Yordamchiga ulanib bo‘lmadi. Internetni tekshirib, qayta urinib ko‘ring.';
   }
@@ -81,7 +90,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     if (token == null || token.isEmpty) {
       setState(() {
         _loading = false;
-        _error = 'AI yordamchi uchun ilovaga kiring.';
+        _error =
+            'Ish yoki xizmatni qidirishingiz mumkin. Murakkab savollar uchun tizimga kiring.';
       });
       return;
     }
@@ -97,13 +107,65 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
 
   Future<void> _send([String? example]) async {
     final message = (example ?? _input.text).trim();
-    if (message.isEmpty || _sending || !_enabled) return;
+    if (message.isEmpty || _sending || _loading) return;
+    FocusScope.of(context).unfocus();
+    if (RegExp(r'\+?998(?:[\s()-]*\d){9}').hasMatch(message)) {
+      setState(() => _error = 'Qidiruv uchun telefon raqamini olib tashlang.');
+      return;
+    }
+    final quick = widget.resume ? null : simpleLookup(message);
+    if (quick == null && (!_enabled || _remaining < 1)) {
+      setState(
+        () =>
+            _error =
+                'Oddiy qidiruv uchun “ish” yoki “xizmat” deb yozing. AI uchun tizimga kiring yoki kunlik limit yangilanishini kuting.',
+      );
+      return;
+    }
     setState(() {
       _sending = true;
       _error = null;
     });
     try {
-      final response = await _api.sendAiChat(message);
+      if (quick != null) {
+        final items = await _api.assistantLookup(quick.type, quick.query);
+        if (!mounted) return;
+        _input.clear();
+        setState(() {
+          _messages.addAll([
+            {'role': 'user', 'content': message},
+            {
+              'role': 'assistant',
+              'content':
+                  items.isEmpty
+                      ? 'Mos e’lon topilmadi. Kasb yoki hududni o‘zgartirib ko‘ring.'
+                      : '${quick.type == "JOB" ? "Ishlar" : "Xizmatlar"} · ${quick.query} · ${items.length} ta natija',
+              'extra': {
+                'suggestions': [
+                  for (final p in items)
+                    {
+                      'id': p.id,
+                      'title': p.title,
+                      'post_type': p.postType,
+                      'district': p.district?.name,
+                    },
+                ],
+              },
+            },
+          ]);
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_scroll.hasClients) {
+            _scroll.jumpTo(_scroll.position.maxScrollExtent);
+          }
+        });
+        return;
+      }
+      final response = await _api.sendAiChat(
+        widget.resume
+            ? 'Rezyume tuzish yoki yaxshilashga yordam ber. $message'
+            : message,
+      );
       if (!mounted) return;
       _input.clear();
       _apply(response);
@@ -135,6 +197,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
     );
     if (okay != true) return;
     try {
+      if (Get.find<FuncController>().getToken()?.isNotEmpty != true) {
+        setState(() => _messages.clear());
+        return;
+      }
       await _api.clearAiChat();
       if (mounted) _load();
     } catch (error) {
@@ -149,11 +215,12 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
       final post = await _api.fetchPostDetail(id);
       if (post != null && mounted) Get.to(() => PostDetailScreen(post: post));
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () =>
               _error = 'E’lonni ochib bo‘lmadi. Keyinroq qayta urinib ko‘ring.',
         );
+      }
     }
   }
 
@@ -214,7 +281,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
         experience: const [],
         isPublic: false,
       );
-      if (mounted && saved)
+      if (mounted && saved) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -222,6 +289,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
             ),
           ),
         );
+      }
     }
     title.dispose();
     content.dispose();
@@ -339,10 +407,11 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('AI yordamchi'),
+      appBar: accountBar(
+        context,
+        widget.resume ? 'Rezyume yordamchisi' : 'AI yordamchi',
         actions: [
-          if (_messages.isNotEmpty)
+          if (_messages.isNotEmpty && !_sending)
             IconButton(
               onPressed: _clear,
               tooltip: 'Suhbatni tozalash',
@@ -363,14 +432,46 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                         padding: const EdgeInsets.all(16),
                         children: [
                           if (_messages.isEmpty) ...[
-                            Icon(
-                              LucideIcons.sparkles,
-                              color: colors.primary,
-                              size: 36,
+                            Container(
+                              padding: const EdgeInsets.all(18),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(22),
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xff092657),
+                                    Color(0xff3037ae),
+                                    Color(0xff7843cf),
+                                  ],
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.smart_toy_rounded,
+                                    size: 44,
+                                    color: Colors.white,
+                                  ),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Text(
+                                      widget.resume
+                                          ? 'Tajriba va ko‘nikmalaringizni ayting'
+                                          : 'Qanday yordam kerak?',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 19,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                             const SizedBox(height: 12),
-                            const Text(
-                              'Ish topish, xizmat izlash yoki rezyume tayyorlashda yordam beraman.',
+                            Text(
+                              widget.resume
+                                  ? 'Ma’lumotlaringiz asosida rezyume qoralamasini tayyorlayman.'
+                                  : 'Bir xabarda yozing yoki ayting. Kasb va hududni ko‘rsating.',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 18,
@@ -378,16 +479,26 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                               ),
                             ),
                             const SizedBox(height: 16),
-                            for (final prompt in [
-                              'Qo‘qonda ish kerak',
-                              'Qo‘qonda santexnik kerak',
-                              'Rezyume tuzib ber',
-                            ])
+                            for (final prompt
+                                in widget.resume
+                                    ? [
+                                      'Rezyume tuzib ber',
+                                      'Rezyumeni yaxshilash',
+                                    ]
+                                    : [
+                                      'Qo‘qonda ish kerak',
+                                      'Qo‘qonda santexnik xizmati kerak',
+                                      'Masofaviy ish kerak',
+                                    ])
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
                                 child: OutlinedButton(
-                                  onPressed:
-                                      _enabled ? () => _send(prompt) : null,
+                                  onPressed: () {
+                                    _input.text = prompt;
+                                    _input.selection = TextSelection.collapsed(
+                                      offset: prompt.length,
+                                    );
+                                  },
                                   child: Text(prompt),
                                 ),
                               ),
@@ -413,12 +524,16 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                 ),
                 child: Text(_error!, style: TextStyle(color: colors.error)),
               ),
-            if (!_loading && !_enabled)
-              const Padding(
-                padding: EdgeInsets.all(8),
-                child: Text('AI yordamchi hozircha mavjud emas.'),
+            if (!_loading && MediaQuery.viewInsetsOf(context).bottom == 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  'Ovoz nutq xizmati orqali matnga aylanadi. AI so‘rovlari tarixda saqlanadi.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                  textAlign: TextAlign.center,
+                ),
               ),
-            if (_enabled)
+            if (_enabled && MediaQuery.viewInsetsOf(context).bottom == 0)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
                 child: Text(
@@ -427,6 +542,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                 ),
               ),
             Padding(
+              key: const ValueKey('assistant-composer'),
               padding: const EdgeInsets.fromLTRB(8, 6, 12, 10),
               child: Row(
                 children: [
@@ -440,19 +556,21 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                   ),
                   Expanded(
                     child: TextField(
+                      focusNode: _focus,
                       controller: _input,
                       maxLines: 3,
                       minLines: 1,
                       maxLength: 1200,
-                      enabled: _enabled && !_sending && _remaining > 0,
-                      decoration: const InputDecoration(
+                      enabled: !_loading && !_sending,
+                      decoration: InputDecoration(
                         hintText: 'Yordamchiga yozing...',
                         counterText: '',
                       ),
                     ),
                   ),
+                  if (!_sending && !_loading) VoiceInput(_input, limit: 1200),
                   Padding(
-                    padding: const EdgeInsets.only(left: 8),
+                    padding: const EdgeInsets.only(left: 4),
                     child: IconButton.filled(
                       tooltip: 'Yuborish',
                       style: IconButton.styleFrom(
@@ -475,11 +593,8 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                                   color: Colors.white,
                                 ),
                               )
-                              : const Icon(LucideIcons.send),
-                      onPressed:
-                          _enabled && !_sending && _remaining > 0
-                              ? _send
-                              : null,
+                              : Icon(LucideIcons.send),
+                      onPressed: !_loading && !_sending ? _send : null,
                     ),
                   ),
                 ],

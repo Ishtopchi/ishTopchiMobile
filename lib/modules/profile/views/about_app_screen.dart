@@ -1,3 +1,4 @@
+import 'account_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -17,7 +18,7 @@ class AboutAppScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
-    return AppScreen(
+    return AccountPage(
       title: 'Ilova haqida'.tr,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 20, 16, 28),
@@ -51,10 +52,12 @@ class AboutAppScreen extends StatelessWidget {
               children: [
                 Text('Ishtopchi', style: theme.textTheme.headlineMedium),
                 const SizedBox(height: 4),
-                Text(
-                  '${'Versiya'.tr} ${profileController.appVersion}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurface.withValues(alpha: 0.55),
+                Obx(
+                  () => Text(
+                    '${'Versiya'.tr} ${profileController.appVersion}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurface.withValues(alpha: 0.55),
+                    ),
                   ),
                 ),
               ],

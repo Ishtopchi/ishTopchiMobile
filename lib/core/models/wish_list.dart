@@ -31,6 +31,7 @@ class WishList implements PostInterface {
   final String? postType;
   @override
   final String? serviceAvailability;
+  final String? serviceAvailableUntil;
   @override
   final String? servicePriceType;
   @override
@@ -66,6 +67,7 @@ class WishList implements PostInterface {
     this.employmentType,
     this.postType,
     this.serviceAvailability,
+    this.serviceAvailableUntil,
     this.servicePriceType,
     this.serviceWorkHours,
     this.createdAt,
@@ -85,8 +87,8 @@ class WishList implements PostInterface {
       phoneNumber: json['phone_number'],
       email: json['email'],
       pictureUrl: json['picture_url'],
-      salaryFrom: json['salary_from'],
-      salaryTo: json['salary_to'],
+      salaryFrom: json['salary_from']?.toString(),
+      salaryTo: json['salary_to']?.toString(),
       isOpen: json['is_open'],
       status: json['status'],
       views: json['views'],
@@ -94,6 +96,7 @@ class WishList implements PostInterface {
       employmentType: json['employment_type'],
       postType: json['post_type'] ?? 'JOB',
       serviceAvailability: json['service_availability'],
+      serviceAvailableUntil: json['service_available_until']?.toString(),
       servicePriceType: json['service_price_type'],
       serviceWorkHours: json['service_work_hours'],
       createdAt: json['created_at'],
@@ -112,6 +115,7 @@ class WishList implements PostInterface {
     );
   }
 
+  @override
   Map<String, dynamic> toJson() {
     final Map<String, dynamic> data = <String, dynamic>{};
     data['id'] = id;
@@ -129,6 +133,10 @@ class WishList implements PostInterface {
     data['employment_type'] = employmentType;
     data['post_type'] = postType;
     data['service_availability'] = serviceAvailability;
+    data['service_available_until'] = serviceAvailableUntil;
+    if (serviceProvider != null) {
+      data['service_provider'] = serviceProvider!.toJson();
+    }
     data['service_price_type'] = servicePriceType;
     data['service_work_hours'] = serviceWorkHours;
     data['created_at'] = createdAt;

@@ -1,3 +1,4 @@
+import 'account_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
@@ -21,7 +22,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final GetStorage storage = GetStorage();
   late ThemeController themeController;
   late ProfileController profileController;
-  bool _notificationsEnabled = true;
+
   bool _extendedProfile = false;
   bool _savingVisibility = false;
   String _selectedLanguage = 'uz';
@@ -50,7 +51,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final api = Get.find<ApiController>();
     try {
       await api.getMe();
-      if (mounted)
+      if (mounted) {
         setState(() {
           _extendedProfile =
               Get.find<FuncController>()
@@ -60,6 +61,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ?.showExtendedProfile ??
               false;
         });
+      }
     } catch (_) {
       // Account actions stay visible when profile visibility cannot load.
     }
@@ -81,7 +83,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void _loadSettings() {
     final language = storage.read('language') ?? 'uz';
     setState(() {
-      _notificationsEnabled = storage.read('notifications_enabled') ?? true;
       _selectedLanguage = language;
     });
 
@@ -89,10 +90,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Get.updateLocale(Locale(language));
     });
-  }
-
-  void _saveSetting(String key, bool value) {
-    storage.write(key, value);
   }
 
   void _saveLanguage(String language) {
@@ -108,7 +105,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return AppScreen(
+    return AccountPage(
       title: 'Sozlamalar'.tr,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 30),
@@ -130,17 +127,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: AppTile(
               icon: LucideIcons.bell,
               title: 'Bildirishnomalar'.tr,
-              subtitle: 'Bildirishnomalarni yoqish-o‘chirish'.tr,
-              trailing: Switch(
-                value: _notificationsEnabled,
-                onChanged: (value) {
-                  setState(() {
-                    _notificationsEnabled = value;
-                  });
-                  _saveSetting('notifications_enabled', value);
-                },
-              ),
+              subtitle: 'Muhim xabarlar va eslatmalar'.tr,
+              onTap: profileController.onNotificationsTap,
             ),
+          ),
+          AppTile(
+            icon: LucideIcons.info,
+            title: 'Ilova versiyasi'.tr,
+            onTap: _showVersionInfo,
           ),
           GetX<ThemeController>(
             builder: (controller) {
@@ -212,7 +206,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _VersionCard(
                 icon: LucideIcons.smartphone,
                 label: 'Ilova versiyasi'.tr,
-                value: ProfileController().appVersion,
+                value: profileController.appVersion,
               ),
               const SizedBox(height: 10),
               _VersionCard(
@@ -220,12 +214,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 label: 'Qurilma'.tr,
                 value: 'Android / iOS',
               ),
-              const SizedBox(height: 10),
-              _VersionCard(
-                icon: LucideIcons.code,
-                label: 'Build'.tr,
-                value: '2025.01.10',
-              ),
+
               const SizedBox(height: 20),
               // Close Button
               SizedBox(

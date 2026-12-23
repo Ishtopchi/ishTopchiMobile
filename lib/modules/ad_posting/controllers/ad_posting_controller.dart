@@ -16,6 +16,8 @@ import '../../../controllers/funcController.dart';
 import '../../../core/services/show_toast.dart';
 
 class AdPostingController extends GetxController {
+  /// One-shot handoff from the assistant. Never written to assistant history.
+  final requestedNote = RxnString();
   static const String _draftStorageKey = 'ad_posting_draft';
   static const int otherSpecialtyId = -9999;
   static const List<String> serviceSpecialties = [
@@ -108,6 +110,37 @@ class AdPostingController extends GetxController {
     'Boshqa',
   ];
 
+  final requirements = TextEditingController();
+  final workHours = TextEditingController();
+  final details = <String, String>{}.obs;
+  bool get remote =>
+      selectedPostType.value == 'JOB' && selectedJobType.value == 'REMOTE';
+  Map<String, String> get jobDetails => {
+    ...details,
+    'Talablar': requirements.text,
+    'Ish vaqti': workHours.text,
+  };
+  void setDetails(String kind, [Map? data]) {
+    requirements.text = data?['Talablar'] ?? '';
+    workHours.text = data?['Ish vaqti'] ?? '';
+    details.assignAll({
+      if (kind == 'REMOTE') ...{
+        'Ish turi': 'To‘liq masofaviy',
+        'Tajriba': 'Muhim emas',
+        'Portfolio': 'Shart emas',
+      },
+      if (kind == 'DAILY') ...{
+        'Ish turi': 'Kunlik ish',
+        'Ish muddati': '1 kun',
+      },
+      'To‘lov davri': kind == 'DAILY' ? 'Kunlik' : 'Oylik',
+      if (data != null)
+        ...(Map<String, String>.from(data)
+          ..remove('Talablar')
+          ..remove('Ish vaqti')),
+    });
+  }
+
   final titleController = TextEditingController();
   final contentController = TextEditingController();
   final otherSpecialtyController = TextEditingController();
@@ -150,10 +183,28 @@ class AdPostingController extends GetxController {
   final FuncController funcController = Get.find<FuncController>();
   final GetStorage _storage = GetStorage();
 
-  bool get hasSavedDraft => _storage.read(_draftStorageKey) is Map;
+  String get activeKind =>
+      selectedPostType.value == 'SERVICE'
+          ? 'SERVICE'
+          : switch (selectedJobType.value) {
+            'REMOTE' => 'REMOTE',
+            'DAILY' => 'DAILY',
+            _ => 'JOB',
+          };
+  String _draftKey(String kind) {
+    final old = _storage.read(_draftStorageKey);
+    if (old is Map && (old['ad_kind'] ?? old['post_type'] ?? 'JOB') == kind) {
+      return _draftStorageKey;
+    }
+    return '${_draftStorageKey}_${funcController.userMe.value.data?.id ?? 0}_$kind';
+  }
+
+  bool hasDraft(String kind) => _storage.read(_draftKey(kind)) is Map;
+  bool get hasSavedDraft => hasDraft(activeKind);
 
   Future<void> saveDraft(String adKind) async {
-    final previous = _storage.read(_draftStorageKey);
+    final key = _draftKey(adKind);
+    final previous = _storage.read(key);
     String? imagePath;
     final image = selectedImage.value;
     if (!kIsWeb && image != null) {
@@ -166,9 +217,10 @@ class AdPostingController extends GetxController {
       await image.saveTo(imagePath);
     }
     try {
-      await _storage.write(_draftStorageKey, <String, dynamic>{
+      await _storage.write(key, <String, dynamic>{
         'ad_kind': adKind,
         'image_path': imagePath,
+        'details': jobDetails,
         'post_type': selectedPostType.value,
         'job_type': selectedJobType.value,
         'employment_type': selectedEmploymentType.value,
@@ -210,8 +262,8 @@ class AdPostingController extends GetxController {
     }
   }
 
-  Future<String?> restoreDraft() async {
-    final raw = _storage.read(_draftStorageKey);
+  Future<String?> restoreDraft([String? kind]) async {
+    final raw = _storage.read(_draftKey(kind ?? activeKind));
     if (raw is! Map) return null;
     final draft = Map<String, dynamic>.from(raw);
     selectedPostType.value = draft['post_type']?.toString() ?? 'JOB';
@@ -224,6 +276,7 @@ class AdPostingController extends GetxController {
           'REMOTE' => 'REMOTE',
           _ => selectedPostType.value,
         };
+    setDetails(adKind, draft['details'] as Map?);
     await loadCategories(
       categoryType: selectedPostType.value == 'SERVICE' ? 'SERVICE' : 'JOB',
       jobKind: adKind,
@@ -270,7 +323,8 @@ class AdPostingController extends GetxController {
     selectedRegionId.value = null;
     selectedDistrictId.value = null;
     districts.clear();
-    if (regionId != null && regionId.isNotEmpty) {
+    if (regionId != null &&
+        regions.any((r) => r["id"].toString() == regionId)) {
       selectedRegionId.value = regionId;
       await loadDistricts(int.tryParse(regionId) ?? 0);
       final districtId = draft['district_id']?.toString();
@@ -308,7 +362,7 @@ class AdPostingController extends GetxController {
     if (regions.isEmpty) {
       await loadRegions();
     }
-    if (categories.isEmpty) {
+    if (categories.isEmpty && _categoriesRequest == 0) {
       await loadCategories();
     }
     if (funcController.getToken() == null || funcController.getToken() == '') {
@@ -343,16 +397,18 @@ class AdPostingController extends GetxController {
         await loadDistricts(int.parse(selectedRegionId.value!));
       }
     } catch (e) {
-      print('Viloyatlarni yuklashda xato: $e');
       ShowToast.show('Xato', 'Viloyatlarni yuklashda xato yuz berdi', 3, 1);
     }
   }
 
+  int _categoriesRequest = 0, _districtsRequest = 0;
   Future<void> loadCategories({String? categoryType, String? jobKind}) async {
+    final request = ++_categoriesRequest;
     try {
       final fetchedCategories = await apiController.fetchCategories(
         categoryType: categoryType,
       );
+      if (request != _categoriesRequest) return;
       final merged = List<Map<String, dynamic>>.from(fetchedCategories)
         ..removeWhere(
           (category) =>
@@ -409,15 +465,18 @@ class AdPostingController extends GetxController {
       }
       selectedCategory.value = firstBackendCategory?['id'] as int?;
     } catch (e) {
-      print('Kategoriyalarni yuklashda xato: $e');
       ShowToast.show('Xato', 'Kategoriyalarni yuklashda xato yuz berdi', 3, 1);
     }
   }
 
   Future<void> loadDistricts(int regionId) async {
+    final request = ++_districtsRequest;
+    selectedDistrictId.value = null;
+    districts.clear();
     try {
       isLoadingDistricts.value = true;
       final fetchedDistricts = await apiController.fetchDistricts(regionId);
+      if (request != _districtsRequest) return;
       districts.value = fetchedDistricts;
       if (fetchedDistricts.isNotEmpty) {
         selectedDistrictId.value = fetchedDistricts.first['id'].toString();
@@ -425,10 +484,9 @@ class AdPostingController extends GetxController {
         selectedDistrictId.value = null;
       }
     } catch (e) {
-      print('Tumanlarni yuklashda xato: $e');
       ShowToast.show('Xato', 'Tumanlarni yuklashda xato yuz berdi', 3, 1);
     } finally {
-      isLoadingDistricts.value = false;
+      if (request == _districtsRequest) isLoadingDistricts.value = false;
     }
   }
 
@@ -439,7 +497,6 @@ class AdPostingController extends GetxController {
         selectedImage.value = pickedFile;
       }
     } catch (e) {
-      print('Rasm tanlashda xato: $e');
       ShowToast.show('Xato', 'Rasm tanlashda xato yuz berdi', 3, 1);
     }
   }
@@ -502,16 +559,16 @@ class AdPostingController extends GetxController {
   }
 
   Future<void> initializeApp() async {
-    print('MainController: Initializing app...');
     if (funcController.getToken() == null || funcController.getToken() == '') {
       return;
     }
     if (await checkLocationPermission()) {
       try {
-        Position position = await Geolocator.getCurrentPosition();
+        await Geolocator.getCurrentPosition();
         debugPrint('Initial map location obtained.');
-      } catch (e) {
-        print('MainController: Initial location error: $e');
+      } catch (_) {
+        // Map selection is still available without GPS.
+        return;
       }
     }
   }
@@ -519,7 +576,7 @@ class AdPostingController extends GetxController {
   Future<void> getCurrentLocation(void Function(LatLng, double) onMove) async {
     // Ruxsatlarni tekshirish va so'rash
     bool hasPermission = await checkLocationPermission();
-    print('Has permission: $hasPermission');
+
     if (!hasPermission) {
       return;
     }
@@ -549,12 +606,10 @@ class AdPostingController extends GetxController {
         debugPrint('Map centered on current location.');
         isLocationInitialized.value = true;
       } catch (e) {
-        print('Xarita harakatlantirishda xato: $e');
-        ShowToast.show('Xato', 'Xarita yangilashda xato: $e', 3, 1);
+        ShowToast.show('Xato', 'Xaritani yangilab bo‘lmadi', 3, 1);
       }
     } catch (e) {
-      print('Joylashuv aniqlashda xato: $e');
-      ShowToast.show('Xato', 'Joylashuv aniqlashda xato yuz berdi: $e', 3, 1);
+      ShowToast.show('Xato', 'Joylashuv aniqlashda xato yuz berdi.', 3, 1);
     }
   }
 
@@ -565,11 +620,7 @@ class AdPostingController extends GetxController {
     if (!isMapReady.value) return;
     try {
       onMove(point, currentZoom.value);
-      print(
-        'Xarita yangilandi (tanlangan joy): $point, Zoom: ${currentZoom.value}',
-      );
     } catch (e) {
-      print('Xarita harakatlantirishda xato: $e');
       ShowToast.show('Xato', 'Xarita yangilashda xato: $e', 3, 1);
     }
   }
@@ -582,37 +633,32 @@ class AdPostingController extends GetxController {
         !lat.isFinite ||
         !lng.isFinite ||
         lat.abs() > 90 ||
-        lng.abs() > 180)
+        lng.abs() > 180) {
       return null;
+    }
     return LatLng(lat, lng);
   }
 
   void zoomIn(void Function(LatLng, double) onMove) {
     if (!isMapReady.value) {
-      print('Xarita hali tayyor emas');
       return;
     }
     currentZoom.value = (currentZoom.value + 1).clamp(1.0, 18.0);
     try {
       onMove(selectedLocation.value, currentZoom.value);
-      print('Xarita yaqinlashtirildi: Zoom = ${currentZoom.value}');
     } catch (e) {
-      print('Yaqinlashtirishda xato: $e');
       ShowToast.show('Xato', 'Yaqinlashtirishda xato: $e', 3, 1);
     }
   }
 
   void zoomOut(void Function(LatLng, double) onMove) {
     if (!isMapReady.value) {
-      print('Xarita hali tayyor emas');
       return;
     }
     currentZoom.value = (currentZoom.value - 1).clamp(1.0, 18.0);
     try {
       onMove(selectedLocation.value, currentZoom.value);
-      print('Xarita uzoqlashtirildi: Zoom = ${currentZoom.value}');
     } catch (e) {
-      print('Uzoqlashtirishda xato: $e');
       ShowToast.show('Xato', 'Uzoqlashtirishda xato: $e', 3, 1);
     }
   }
@@ -643,15 +689,17 @@ class AdPostingController extends GetxController {
         ).hasMatch(phoneNumberController.text.replaceAll(RegExp(r'\D'), '')) &&
         (email.isEmpty ||
             RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) &&
-        selectedRegionId.value != null &&
-        selectedDistrictId.value != null &&
+        (remote ||
+            (selectedRegionId.value != null &&
+                selectedDistrictId.value != null)) &&
         selectedCategory.value != null &&
         (selectedPostType.value == 'SERVICE' ||
             selectedJobType.value.isNotEmpty) &&
         priceValid &&
         (!isOtherSpecialtySelected ||
             otherSpecialtyController.text.trim().isNotEmpty) &&
-        coordinates != null;
+        (remote || coordinates != null) &&
+        listingContent.length <= 5000;
   }
 
   Future<void> submitAd() async {
@@ -675,7 +723,7 @@ class AdPostingController extends GetxController {
 
     if (!validateForm()) {
       submissionError.value = 'Majburiy maydonlarni tekshiring.';
-      print('E’lon formasi to‘liq to‘ldirilmagan.');
+
       ShowToast.show(
         'Xato',
         'Iltimos, majburiy maydonlarni to‘ldiring (sarlavha, tavsif, telefon, viloyat, tuman, kategoriya, joylashuv)!',
@@ -690,7 +738,7 @@ class AdPostingController extends GetxController {
       isSubmitting.value = true;
 
       final token = funcController.getToken();
-      if (token == null) {
+      if (token == null || token.isEmpty) {
         isSubmitting.value = false;
         ShowToast.show(
           'Xatolik',
@@ -708,7 +756,8 @@ class AdPostingController extends GetxController {
           token,
           useServiceApi: selectedPostType.value == 'SERVICE',
         );
-        if (imageUrl == null) {
+        if (imageUrl == null || imageUrl.isEmpty) {
+          submissionError.value = 'Rasm yuklanmadi. Qayta urinib ko‘ring.';
           isSubmitting.value = false;
           return;
         }
@@ -716,7 +765,7 @@ class AdPostingController extends GetxController {
 
       final Map<String, dynamic> postData = {
         'title': titleController.text,
-        'content': _contentWithSpecialty(),
+        'content': listingContent,
         'phone_number': phoneNumberController.text,
         'email': emailController.text.isNotEmpty ? emailController.text : null,
         'salary_from':
@@ -736,15 +785,16 @@ class AdPostingController extends GetxController {
             selectedCategory.value != null && selectedCategory.value! > 0
                 ? selectedCategory.value
                 : null,
-        'district_id': int.parse(selectedDistrictId.value!),
-        'location': {
-          'title':
-              locationTitleController.text.isNotEmpty
-                  ? locationTitleController.text
-                  : 'Default Location',
-          'latitude': double.parse(latitudeController.text),
-          'longitude': double.parse(longitudeController.text),
-        },
+        if (!remote) 'district_id': int.parse(selectedDistrictId.value!),
+        if (!remote)
+          'location': {
+            'title':
+                locationTitleController.text.isNotEmpty
+                    ? locationTitleController.text
+                    : 'Default Location',
+            'latitude': double.parse(latitudeController.text),
+            'longitude': double.parse(longitudeController.text),
+          },
       };
 
       if (selectedPostType.value == 'SERVICE') {
@@ -755,8 +805,9 @@ class AdPostingController extends GetxController {
           serviceExperienceController.text.trim(),
         );
         if (radius != null) postData['service_radius_km'] = radius;
-        if (experience != null)
+        if (experience != null) {
           postData['service_experience_years'] = experience;
+        }
         if (serviceWorkHoursController.text.trim().isNotEmpty) {
           postData['service_work_hours'] =
               serviceWorkHoursController.text.trim();
@@ -775,8 +826,6 @@ class AdPostingController extends GetxController {
       if (imageUrl != null && imageUrl.isNotEmpty) {
         postData['picture_url'] = imageUrl;
       }
-
-      print('E’lon serverga yuborilmoqda.');
 
       // Create the post
       final created = await apiController.createPost(
@@ -797,7 +846,6 @@ class AdPostingController extends GetxController {
       // Clear form after successful submission
       await clearForm();
     } catch (e) {
-      print('submitAd xatolik: $e');
       submissionError.value =
           'E’lon yuborilmadi. Ma’lumotlarni tekshirib, qayta urinib ko‘ring.';
       ShowToast.show('Xato', 'E\'lon yuborishda xato yuz berdi: $e', 3, 1);
@@ -816,10 +864,34 @@ class AdPostingController extends GetxController {
     return 'Mutaxassislik: $specialty\n\n${contentController.text}';
   }
 
+  String get listingContent {
+    final text = _contentWithSpecialty();
+    if (selectedPostType.value == 'SERVICE') return text;
+    final fixed =
+        salaryFromController.text.isNotEmpty ||
+        salaryToController.text.isNotEmpty;
+    return [
+      text.trim(),
+      for (final e in jobDetails.entries)
+        if (e.value.trim().isNotEmpty && (fixed || e.key != 'To‘lov davri'))
+          '${e.key}: ${e.value.trim()}',
+      if (!fixed) 'To‘lov: Kelishiladi',
+    ].join('\n');
+  }
+
   Future<void> clearForm() async {
-    final draft = _storage.read(_draftStorageKey);
-    await _storage.remove(_draftStorageKey);
+    final key = _draftKey(activeKind);
+    final draft = _storage.read(key);
+    await _storage.remove(key);
     if (draft is Map) await _removeDraftImage(draft['image_path']);
+    resetFields();
+  }
+
+  void resetFields() {
+    setDetails('JOB');
+    _districtsRequest++;
+    isLoadingDistricts.value = false;
+    districts.clear();
     titleController.clear();
     contentController.clear();
     otherSpecialtyController.clear();
@@ -859,6 +931,8 @@ class AdPostingController extends GetxController {
     latitudeController.dispose();
     longitudeController.dispose();
     mapController.dispose();
+    requirements.dispose();
+    workHours.dispose();
     super.onClose();
   }
 }

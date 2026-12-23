@@ -309,7 +309,7 @@ class _GlassBarState extends State<_GlassBar> {
     // lekin belgilar har qanday fonda oʻqiladi.
     // Yengil rejimda orqasi xiralashmaydi, shuning uchun kapsula deyarli
     // toʻliq rangli — ostidagi kontent belgilarga xalaqit bermaydi.
-    final glassAlpha = widget.lite ? 0.97 : (isDark ? 0.70 : 0.72);
+    final glassAlpha = widget.lite ? 0.97 : (isDark ? 0.78 : 0.94);
     final glass =
         isDark
             ? const Color(0xFF1C1C1F).withValues(alpha: glassAlpha)
@@ -319,16 +319,14 @@ class _GlassBarState extends State<_GlassBar> {
             ? Colors.white.withValues(alpha: 0.10)
             : Colors.black.withValues(alpha: 0.06);
     final lens =
-        isDark
-            ? Colors.white.withValues(alpha: 0.10)
-            : colors.primary.withValues(alpha: 0.10);
+        isDark ? Colors.white.withValues(alpha: 0.10) : const Color(0xffdeecff);
     // Qorongʻi shishada brend koʻki biroz yoritiladi — aks holda
     // kichik belgi va yozuv fonga singib ketadi.
     final activeColor =
         isDark
             ? Color.lerp(colors.primary, Colors.white, 0.28)!
             : colors.primary;
-    final idleColor = colors.onSurface.withValues(alpha: isDark ? 0.62 : 0.55);
+    final idleColor = colors.onSurface.withValues(alpha: isDark ? 0.78 : 0.74);
 
     final radius = BorderRadius.circular(_height / 2);
     final count = widget.tabs.length;
@@ -514,7 +512,7 @@ class _TabButtonState extends State<_TabButton> {
                       alignment: Alignment.center,
                       child: Icon(
                         widget.spec.icon,
-                        size: 22,
+                        size: 23,
                         color: Colors.white,
                       ),
                     )
@@ -541,7 +539,7 @@ class _TabButtonState extends State<_TabButton> {
                         label,
                         maxLines: 1,
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 11.5,
                           height: 1.2,
                           letterSpacing: 0.1,
                           fontWeight:

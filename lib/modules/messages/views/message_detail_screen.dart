@@ -1,9 +1,12 @@
+import '../../ai/voice_input.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import '../../profile/views/account_ui.dart';
+import '../../main/views/post_detail_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:get/get.dart';
 import '../../../common/widgets/app_ui.dart';
 import '../../../common/widgets/emoji_picker_sheet.dart';
-import '../../../config/theme/app_colors.dart';
 import '../../../config/theme/app_dimensions.dart';
 import '../../../config/theme/app_theme.dart';
 import '../../../controllers/api_controller.dart';
@@ -26,6 +29,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
   final ApiController _apiController = Get.find<ApiController>();
   final FuncController _funcController = Get.find<FuncController>();
   final List<Map<String, dynamic>> _messages = [];
+  final prompt = TextEditingController();
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final Set<int> _processedMessageIds = <int>{};
@@ -38,6 +42,12 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
   bool _profileUnavailable = false;
   bool _listenersRegistered = false;
   bool _isSending = false;
+  bool _suggesting = false,
+      searchOpen = false,
+      _olderLoading = false,
+      _historyFailed = false;
+  String searchTerm = '';
+  int _page = 0, _pages = 1;
   Map<String, dynamic>? _serviceOrder;
   int? _editingMessageId; // Tahrirlanayotgan xabar ID si
 
@@ -46,8 +56,8 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
     super.initState();
     _room = Get.arguments;
     if (_room == null) {
-      Get.snackbar('Error', 'Room not found');
-      Navigator.of(context).pop();
+      _profileUnavailable = true;
+      _initializing = false;
       return;
     }
     _initializeRoom();
@@ -144,6 +154,11 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
                   ? 'Yangi buyurtma'
                   : status,
             ),
+            if (order['service_post']?['id'] is int)
+              TextButton(
+                onPressed: () => _openListing(order['service_post']['id']),
+                child: Text('Xizmatni ko‘rish'.tr),
+              ),
             if (action != null)
               Align(
                 alignment: Alignment.centerRight,
@@ -194,13 +209,20 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
   }
 
   Future<void> _loadMessages() async {
+    if (_olderLoading || _page >= _pages) return;
+    setState(() {
+      _olderLoading = true;
+      _historyFailed = false;
+    });
     try {
-      setState(() {
-        _isLoading = true;
-      });
-
       // Fetch messages from API
-      final response = await _apiController.fetchChatRoomMessages(_room.id);
+      final response = await _apiController.fetchChatRoomMessages(
+        _room.id,
+        page: _page + 1,
+      );
+      if (!mounted) return;
+      _pages = response.meta.totalPages;
+      _page++;
 
       // Convert API messages to the format used by the screen
       final apiMessages =
@@ -217,16 +239,10 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
           }).toList();
 
       setState(() {
-        _messages.clear();
-        _processedMessageIds.clear();
-        _messages.addAll(apiMessages);
-        // Add initial message IDs to processed set
         for (final msg in apiMessages) {
-          final msgId = msg['id'];
-          if (msgId is int) {
-            _processedMessageIds.add(msgId);
-          }
+          if (_processedMessageIds.add(msg['id'] as int)) _messages.add(msg);
         }
+        _olderLoading = false;
         _isLoading = false;
       });
 
@@ -236,9 +252,13 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
           a['createdAt'],
         ).compareTo(DateTime.parse(b['createdAt'])),
       );
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
-    } catch (e) {
-      debugPrint('Error loading messages: $e');
+      if (_page == 1) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+      }
+    } catch (_) {
+      if (!mounted) return;
+      _olderLoading = false;
+      _historyFailed = true;
       setState(() {
         _isLoading = false;
       });
@@ -248,16 +268,13 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
 
   @override
   void dispose() {
-    // Leave the chat room
-    _socketService.leaveChat(_room.id);
-    // Update presence to offline when leaving chat
-    _socketService.updatePresence(false);
-    // Remove listeners to prevent duplicates
     if (_listenersRegistered) {
+      _socketService.leaveChat(_room.id);
       _socketService.removeNewMessageListener(_onNewMessage);
       _socketService.removeMessageStatusListener(_onMessageStatus);
       _listenersRegistered = false;
     }
+    prompt.dispose();
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -321,6 +338,10 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
   }
 
   void _onNewMessage(Map<String, dynamic> data) {
+    if (!mounted || _initializing) return;
+    final roomId =
+        data['chatRoomId'] ?? data['chat_room_id'] ?? data['chatRoom']?['id'];
+    if (roomId?.toString() != _room.id.toString()) return;
     // Extract message ID
     final messageId = data['id'] ?? data['messageId'];
 
@@ -342,9 +363,12 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
       'id': messageId,
       'content': data['content'] ?? '',
       'senderId': data['senderId'] ?? data['sender']?['id'],
-      'createdAt': data['createdAt'] ?? DateTime.now().toIso8601String(),
+      'createdAt':
+          data['createdAt'] ??
+          data['created_at'] ??
+          DateTime.now().toIso8601String(),
       'status': data['status'] ?? 'sent',
-      'mediaUrl': data['mediaUrl'],
+      'mediaUrl': data['mediaUrl'] ?? data['media_url'],
       'resume': data['resume'],
     };
 
@@ -376,6 +400,12 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
     if (_initializing) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
+    if (_room == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text('Chatlar'.tr)),
+        body: Center(child: Text('Suhbat topilmadi'.tr)),
+      );
+    }
     if (_profileUnavailable) {
       return Scaffold(
         appBar: AppBar(title: const Text('Chat')),
@@ -398,14 +428,39 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
 
   /// Suhbatdosh nomi va harfli avatar. Panel uslubi mavzudan keladi.
   PreferredSizeWidget _buildAppBar(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
+    final name =
+        [
+          _otherUser.firstName,
+          _otherUser.lastName,
+        ].whereType<String>().join(' ').trim();
+    final picture = _otherUser.profilePicture;
+    final image =
+        picture == null || picture.isEmpty
+            ? null
+            : Uri.parse(
+              const String.fromEnvironment(
+                'ISHTOPCHI_API_BASE_URL',
+                defaultValue: 'https://ishtopchi.uz/api',
+              ),
+            ).resolve(picture).toString();
     return AppBar(
-      titleSpacing: 4,
+      backgroundColor: accountNavy,
+      foregroundColor: Colors.white,
+      actionsIconTheme: const IconThemeData(color: Colors.white),
+      iconTheme: const IconThemeData(color: Colors.white),
+      titleSpacing: 0,
       actions: [
+        IconButton(
+          tooltip: 'Xabarlardan qidirish'.tr,
+          onPressed:
+              () => setState(() {
+                searchOpen = !searchOpen;
+                searchTerm = '';
+              }),
+          icon: Icon(searchOpen ? Icons.close : Icons.search),
+        ),
         PopupMenuButton<bool>(
-          tooltip: 'Suhbatni o‘chirish',
+          tooltip: 'Amallar'.tr,
           icon: const Icon(LucideIcons.ellipsisVertical),
           onSelected: _confirmDeleteConversation,
           itemBuilder:
@@ -427,30 +482,169 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
           children: [
             CircleAvatar(
               radius: 18,
-              backgroundColor: colors.primary.withValues(alpha: 0.14),
-              child: Text(
-                (_otherUser.firstName?.isNotEmpty ?? false)
-                    ? _otherUser.firstName![0].toUpperCase()
-                    : 'U',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: colors.primary,
-                ),
-              ),
+              foregroundImage:
+                  image == null ? null : CachedNetworkImageProvider(image),
+              onForegroundImageError: image == null ? null : (_, _) {},
+              child: Text(name.isEmpty ? '?' : name.characters.first),
             ),
-            const SizedBox(width: 11),
+            const SizedBox(width: 9),
             Expanded(
-              child: Text(
-                _otherUser.firstName ?? 'User',
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleLarge?.copyWith(fontSize: 17),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    name.isEmpty ? 'Foydalanuvchi'.tr : name,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                      fontSize: 16,
+                    ),
+                  ),
+                  if (Get.isRegistered<MessagesController>() &&
+                      MediaQuery.textScalerOf(context).scale(14) < 19)
+                    Obx(
+                      () =>
+                          Get.find<MessagesController>().online.contains(
+                                _otherUser.id,
+                              )
+                              ? Text(
+                                '● Onlayn'.tr,
+                                style: const TextStyle(
+                                  color: Color(0xff92fac5),
+                                  fontSize: 12,
+                                ),
+                              )
+                              : const SizedBox.shrink(),
+                    ),
+                ],
               ),
             ),
+            if (_otherUser.verified)
+              const Icon(
+                Icons.verified,
+                size: 17,
+                color: Colors.lightBlueAccent,
+              ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _openListing(int id) async {
+    try {
+      final post = await _apiController.fetchPostDetail(id);
+      if (!mounted) return;
+      if (post != null) {
+        Get.to(() => PostDetailScreen(post: post));
+        return;
+      }
+    } catch (_) {}
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('E’lon ochilmadi'.tr)));
+    }
+  }
+
+  Future<void> _suggest() async {
+    prompt.text = _textController.text.characters.take(600).toString();
+    final question = await showDialog<String>(
+      context: context,
+      builder:
+          (ctx) => AlertDialog(
+            title: Text('AI javob taklifi'.tr),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Faqat quyidagi matn AI yordamchisiga yuboriladi va AI tarixida saqlanadi. Shaxsiy ma’lumotlarni olib tashlang.'
+                        .tr,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: prompt,
+                    maxLength: 600,
+                    minLines: 2,
+                    maxLines: 5,
+                    decoration: InputDecoration(
+                      hintText: 'Qanday javob yozmoqchisiz?'.tr,
+                      suffixIcon: VoiceInput(prompt, limit: 600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text('Bekor qilish'.tr),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (prompt.text.trim().isNotEmpty &&
+                      prompt.text.characters.length <= 600) {
+                    Navigator.pop(ctx, prompt.text.trim());
+                  }
+                },
+                child: Text('AI ga yuborish'.tr),
+              ),
+            ],
+          ),
+    );
+
+    if (mounted) prompt.clear();
+    if (!mounted || question == null) return;
+    setState(() => _suggesting = true);
+    try {
+      final response = await _apiController.sendAiChat(
+        'Suhbatdoshga yuborish uchun qisqa, muloyim javob loyihasini tayyorla. Faqat javob matnini ber. Mazmuni: $question',
+      );
+      final rows = (response['data'] ?? response)['messages'] as List;
+      final last = rows.last as Map;
+      final suggestion = last['content']?.toString().trim() ?? '';
+      if (last['role'] != 'assistant' ||
+          suggestion.isEmpty ||
+          suggestion.characters.length > 2000) {
+        throw const FormatException();
+      }
+      if (!mounted) return;
+      final insert = await showDialog<bool>(
+        context: context,
+        builder:
+            (ctx) => AlertDialog(
+              title: Text('Javob taklifi'.tr),
+              content: SingleChildScrollView(child: SelectableText(suggestion)),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text('Bekor qilish'.tr),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text('Matn maydoniga qo‘yish'.tr),
+                ),
+              ],
+            ),
+      );
+      if (mounted && insert == true) {
+        _textController.value = TextEditingValue(
+          text: suggestion,
+          selection: TextSelection.collapsed(offset: suggestion.length),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('AI javobini olib bo‘lmadi.'.tr)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _suggesting = false);
+    }
   }
 
   Future<void> _confirmDeleteConversation(bool forEveryone) async {
@@ -608,24 +802,96 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
       );
     }
 
+    final query = searchTerm.trim().toLowerCase();
+    final visible =
+        _messages
+            .where(
+              (e) =>
+                  query.isEmpty ||
+                  '${e["content"] ?? ""}'.toLowerCase().contains(query),
+            )
+            .toList();
+    final Post? post = _room.application?.post;
+    final compact =
+        MediaQuery.viewInsetsOf(context).bottom > 0 ||
+        MediaQuery.sizeOf(context).height < 530;
     return Column(
       children: [
-        if (_serviceOrder != null) _serviceOrderBanner(context),
+        if (searchOpen)
+          Padding(
+            padding: const EdgeInsets.all(10),
+            child: TextField(
+              autofocus: true,
+              onChanged: (v) => setState(() => searchTerm = v),
+              decoration: InputDecoration(
+                hintText: 'Xabarlardan qidirish'.tr,
+                suffixText: '${visible.length}',
+                prefixIcon: const Icon(Icons.search),
+              ),
+            ),
+          ),
+        if (!searchOpen && !compact && _serviceOrder != null)
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.3,
+            ),
+            child: SingleChildScrollView(child: _serviceOrderBanner(context)),
+          ),
+        if (!searchOpen &&
+            !compact &&
+            _serviceOrder == null &&
+            post != null &&
+            post.id > 0)
+          Padding(
+            padding: const EdgeInsets.all(10),
+            child: AccountPanel([
+              ListTile(
+                leading: Icon(
+                  post.postType == 'SERVICE'
+                      ? Icons.build_outlined
+                      : Icons.work_outline,
+                  color: accountBlue,
+                ),
+                title: Text(
+                  post.title ?? 'E’lon'.tr,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  (post.status == 'APPROVED' && post.isOpen
+                          ? 'Faol'
+                          : 'Faol emas')
+                      .tr,
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _openListing(post.id),
+              ),
+            ]),
+          ),
+        if (_page < _pages || _historyFailed)
+          _olderLoading
+              ? const LinearProgressIndicator()
+              : TextButton(
+                onPressed: _loadMessages,
+                child: Text(
+                  (_historyFailed
+                          ? 'Qayta urinish'
+                          : 'Avvalgi xabarlarni yuklash')
+                      .tr,
+                ),
+              ),
         Expanded(
           child: ListView.builder(
             controller: _scrollController,
             reverse: true,
-            itemCount: _messages.length,
+            itemCount: visible.length,
             itemBuilder: (context, index) {
-              final msg = _messages[_messages.length - 1 - index];
+              final msg = visible[visible.length - 1 - index];
               final currentDate = _getDateString(msg['createdAt']);
               final previousDate =
-                  index < _messages.length - 1
+                  index < visible.length - 1
                       ? _getDateString(
-                        _messages[_messages.length -
-                            1 -
-                            index -
-                            1]['createdAt'],
+                        visible[visible.length - 1 - index - 1]['createdAt'],
                       )
                       : null;
               final showDate = currentDate != previousDate;
@@ -638,7 +904,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
             },
           ),
         ),
-        _buildInputField(context),
+        if (!searchOpen) _buildInputField(context),
       ],
     );
   }
@@ -654,6 +920,13 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
     if (!mounted) return;
     setState(() {
       _isSending = false;
+      if (!sent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Xabar tasdiqlanmadi. Suhbatni tekshiring.'.tr),
+          ),
+        );
+      }
       if (sent && _textController.text.trim() == messageContent) {
         _textController.clear();
       }
@@ -689,8 +962,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
     final status = msg['status'] ?? 'sent';
 
     // Colors based on sender
-    final cardColor =
-        isMe ? colors.primary : colors.onSurface.withValues(alpha: 0.05);
+    final cardColor = isMe ? accountBlue : colors.surfaceContainer;
     final titleColor = isMe ? colors.onPrimary : colors.onSurface;
     final subtitleColor = titleColor.withValues(alpha: 0.6);
     final iconColor = isMe ? colors.onPrimary : colors.primary;
@@ -1189,6 +1461,21 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              if (!isEditing)
+                IconButton(
+                  tooltip: 'AI javob taklifi'.tr,
+                  onPressed: _suggesting ? null : _suggest,
+                  icon:
+                      _suggesting
+                          ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                          : const Icon(
+                            Icons.auto_awesome,
+                            color: Color(0xff8953df),
+                          ),
+                ),
               IconButton(
                 tooltip: 'Emoji',
                 icon: const Icon(LucideIcons.smile),
@@ -1240,7 +1527,7 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
 
   Widget _buildChatScreen(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.backgroundColor,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: _buildAppBar(context),
       body: SafeArea(top: false, child: _buildBody(context)),
     );

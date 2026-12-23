@@ -1,3 +1,4 @@
+import 'account_ui.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -43,20 +44,23 @@ class _CreateResumeScreenState extends State<CreateResumeScreen>
         if (!mounted) return;
         final restore = await showDialog<bool>(
           context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('Saqlangan rezyume qoralamasi'),
-            content: const Text('Oldin yozgan rezyumeni davom ettirasizmi?'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('Yangi boshlash'),
+          builder:
+              (dialogContext) => AlertDialog(
+                title: const Text('Saqlangan rezyume qoralamasi'),
+                content: const Text(
+                  'Oldin yozgan rezyumeni davom ettirasizmi?',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, false),
+                    child: const Text('Yangi boshlash'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(dialogContext, true),
+                    child: const Text('Davom ettirish'),
+                  ),
+                ],
               ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('Davom ettirish'),
-              ),
-            ],
-          ),
         );
         if (!mounted) return;
         if (restore == true) {
@@ -97,7 +101,7 @@ class _CreateResumeScreenState extends State<CreateResumeScreen>
       contentController.text = controller.contentController.value;
     }
 
-    return AppScreen(
+    return AccountPage(
       title: 'Rezyume yaratish'.tr,
       actions: [
         Obx(
@@ -115,6 +119,40 @@ class _CreateResumeScreenState extends State<CreateResumeScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            AccountHero(
+              Icons.description_outlined,
+              'Rezyume'.tr,
+              'Serverga saqlash uchun sarlavha va tavsif kerak. Qoralamani keyin to‘ldirishingiz mumkin.'
+                  .tr,
+            ),
+            if (!controller.isEditing.value)
+              TextButton.icon(
+                icon: const Icon(Icons.save_outlined),
+                label: Text('Qoralamani qurilmada saqlash'.tr),
+                onPressed: () async {
+                  try {
+                    await controller.saveDraft();
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            (controller.hasDraft
+                                    ? 'Qoralama saqlandi'
+                                    : 'Ma’lumot kiriting')
+                                .tr,
+                          ),
+                        ),
+                      );
+                    }
+                  } catch (_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Saqlab bo‘lmadi'.tr)),
+                      );
+                    }
+                  }
+                },
+              ),
             AppSectionLabel(text: 'Asosiy ma’lumotlar'.tr),
             AppReveal(
               child: _buildField(

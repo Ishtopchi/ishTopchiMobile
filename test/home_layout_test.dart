@@ -1,3 +1,4 @@
+import 'package:flutter_map/flutter_map.dart' show FlutterMap;
 // Asosiy sahifa: tepa qismi siqilmasligi va boshqaruvlari ishlashi.
 //
 // Foydalanuvchi shikoyati: joylashuv, eʼlonlar soni, filtr va koʻrinish
@@ -22,6 +23,7 @@ import 'package:ishtopchi/controllers/funcController.dart';
 import 'package:ishtopchi/core/models/post_model.dart';
 import 'package:ishtopchi/core/models/user_me.dart' as me;
 import 'package:ishtopchi/modules/main/views/main_content.dart';
+import 'package:ishtopchi/modules/main/views/map_posts_screen.dart';
 import 'package:ishtopchi/modules/main/views/skeleton_post_card.dart';
 
 const _imageUrl = 'https://example.test/vacancy.jpg';
@@ -42,6 +44,31 @@ Data _post(int id) => Data(
   category: Category(title: 'Savdo va xizmat koʻrsatish'),
   district: District(name: 'Mirzo Ulugʻbek tumani'),
 );
+
+class _OfflineHome extends ApiController {
+  @override
+  Future<List<Data>> fetchMapPosts({
+    String? search,
+    String? postType,
+    bool changeType = false,
+    String? jobType,
+  }) async => [
+    for (final id in [1, 3])
+      _post(id)
+        ..location = Location(
+          latitude: id == 1 ? '40.53' : '40.69',
+          longitude: '70.94',
+        )
+        ..jobType = 'DAILY',
+  ];
+  @override
+  Future<void> fetchPosts({
+    int page = 1,
+    int limit = 10,
+    String? search,
+    String? postType,
+  }) async {}
+}
 
 FuncController get _func => Get.find<FuncController>();
 
@@ -141,7 +168,7 @@ void main() {
         );
     await GetStorage.init();
     Get.put(FuncController());
-    Get.put(ApiController());
+    Get.put<ApiController>(_OfflineHome());
   });
 
   tearDownAll(Get.reset);
@@ -402,5 +429,76 @@ void main() {
     expect(find.text('Filtrlash'), findsNothing);
     expect(_func.employmentType.value, 'PART_TIME');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Taklif tanlangach qidiruv natijalari ochiladi', (t) async {
+    await _pumpHome(
+      t,
+      width: 360,
+      scale: 1,
+      brightness: Brightness.light,
+      grid: false,
+    );
+    final field = find.byType(TextField).first;
+    await t.enterText(field, 'Koqonda santxnik kerak');
+    await t.pump(const Duration(milliseconds: 500));
+    expect(_func.searchQuery.value, 'Koqonda santxnik kerak');
+    final hint = find.textContaining('demoqchimisiz');
+    await t.ensureVisible(hint);
+    await t.pumpAndSettle();
+    await t.tap(hint);
+    await t.pumpAndSettle();
+    await t.pump(const Duration(seconds: 1));
+    expect(_func.searchQuery.value, 'Qo‘qon santexnik');
+    expect(find.text('Qidiruv natijalari'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    _func.searchQuery.value = '';
+  });
+  testWidgets('Xarita ro‘yxat va panjarada 320 dp ekranga sig‘adi', (t) async {
+    t.view.physicalSize = const Size(320, 700);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      MaterialApp(theme: AppTheme.lightTheme, home: const MapPostsScreen()),
+    );
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('e’lonlar · 2'), findsOneWidget);
+    await t.tap(find.byTooltip('Panjara'));
+    await t.pump();
+    expect(t.takeException(), isNull);
+    final manual = find.text('Boshqa joyni tanlash');
+    await t.ensureVisible(manual);
+    await t.pump();
+    await t.tap(manual);
+    await t.pump();
+    expect(find.text('Xaritada kerakli joyni bosing'), findsOneWidget);
+    final rect = t.getRect(find.byType(FlutterMap));
+    final panel =
+        t
+            .widget<DraggableScrollableSheet>(
+              find.byType(DraggableScrollableSheet),
+            )
+            .controller!;
+    panel.jumpTo(.16);
+    await t.pump();
+    await t.pump();
+    final gap =
+        rect.bottom -
+        panel.pixels -
+        t.getBottomLeft(find.text('Hozirgi joyim')).dy;
+    expect(gap, inInclusiveRange(6, 36));
+    final map = t.widget<FlutterMap>(find.byType(FlutterMap));
+    final center = rect.topLeft + Offset(rect.width * .52, rect.height * .38);
+    await t.tapAt(center);
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump();
+    expect(find.byIcon(Icons.location_pin), findsOneWidget);
+    final first = map.mapController!.camera.center;
+    await t.tapAt(center + const Offset(53, 18));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump();
+    expect(map.mapController!.camera.center, isNot(first));
+    expect(t.takeException(), isNull);
   });
 }

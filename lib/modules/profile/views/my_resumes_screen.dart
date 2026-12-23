@@ -1,3 +1,5 @@
+import '../../ai/views/ai_assistant_screen.dart';
+import 'account_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -37,7 +39,18 @@ class MyResumesScreenState extends State<MyResumesScreen> {
 
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
-      appBar: AppBar(title: Text('Mening Rezyumelarim'.tr)),
+      appBar: accountBar(
+        context,
+        'Rezyume'.tr,
+        actions: [
+          IconButton(
+            tooltip: 'AI yordamchi'.tr,
+            onPressed:
+                () => Get.to(() => const AiAssistantScreen(resume: true)),
+            icon: const Icon(Icons.auto_awesome),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Obx(() {
           if (funcController.isLoading.value) {
@@ -84,8 +97,18 @@ class MyResumesScreenState extends State<MyResumesScreen> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
               itemCount: funcController.resumes.length + 1,
               itemBuilder: (context, index) {
-                if (index == 0)
-                  return _ResumeCount(count: funcController.resumes.length);
+                if (index == 0) {
+                  return Column(
+                    children: [
+                      AccountHero(
+                        Icons.description_outlined,
+                        'Mening rezyumelarim'.tr,
+                        'Rezyumelarni yaratish va boshqarish'.tr,
+                      ),
+                      _ResumeCount(count: funcController.resumes.length),
+                    ],
+                  );
+                }
                 final resume = funcController.resumes[index - 1];
                 return AppReveal(
                   delay: AppReveal.step(index),
@@ -107,14 +130,16 @@ class MyResumesScreenState extends State<MyResumesScreen> {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: AppButton(
-            label: 'Yangi rezyume yaratish'.tr,
-            leading: const Icon(LucideIcons.plus),
-            filled: true,
-            onPressed:
-                funcController.resumes.length >= 5
-                    ? null
-                    : () => Get.to(() => CreateResumeScreen()),
+          child: Obx(
+            () => AppButton(
+              label: 'Yangi rezyume yaratish'.tr,
+              leading: const Icon(LucideIcons.plus),
+              filled: true,
+              onPressed:
+                  funcController.resumes.length >= 3
+                      ? null
+                      : () => Get.to(() => CreateResumeScreen()),
+            ),
           ),
         ),
       ),
@@ -392,13 +417,17 @@ class _ResumeCount extends StatelessWidget {
       children: [
         Expanded(
           child: Text(
-            'Rezyumelar: $count / 5',
+            'Rezyumelar: $count / 3',
             style: Theme.of(context).textTheme.titleSmall,
           ),
         ),
-        Text(
-          count >= 5 ? 'Limit to‘ldi' : 'Yana ${5 - count} ta qo‘shish mumkin',
-          style: Theme.of(context).textTheme.bodySmall,
+        Flexible(
+          child: Text(
+            count >= 3
+                ? 'Limit to‘ldi'
+                : 'Yana ${3 - count} ta qo‘shish mumkin',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
       ],
     ),

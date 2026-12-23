@@ -1,7 +1,9 @@
+import '../../../common/widgets/ishtopchi_logo.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../common/widgets/glass_tab_bar.dart';
+import '../../../config/theme/app_colors.dart';
 import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
 import '../../favorites/views/favorites_screen.dart';
@@ -74,114 +76,156 @@ class _MainScreenState extends State<MainScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      // Kontent pastki panel ostidan ham oʻtadi — panel shisha kabi
-      // xiralashtirib koʻrsatadi. Roʻyxatlar oxiriga panel balandligicha
-      // boʻshliq qoʻshilgan (`MediaQuery.paddingOf(context).bottom`),
-      // shuning uchun oxirgi element panel ostida qolib ketmaydi.
-      extendBody: true,
-      appBar: AppBar(
-        backgroundColor: Theme.of(context).colorScheme.surface,
-        foregroundColor: Theme.of(context).colorScheme.onSurface,
-        titleSpacing: 12,
-        title: Obx(
-          () =>
-              funcController.barIndex.value == 4
-                  ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: 'Orqaga'.tr,
-                        onPressed: () => funcController.setBarIndex(0),
-                        icon: const Icon(LucideIcons.arrowLeft),
-                      ),
-                      Flexible(
-                        child: Text(
-                          'Mening profilim'.tr,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  )
-                  : funcController.barIndex.value == 1
-                  ? Text('Saqlanganlar'.tr)
-                  : funcController.barIndex.value == 2
-                  ? Text('E’lon berish'.tr)
-                  : funcController.barIndex.value == 3
-                  ? Text('Chatlar'.tr)
-                  : _Wordmark(
-                    onDark: false,
-                    onTap: () => funcController.setBarIndex(0),
+    return Obx(() {
+      final navyHeader = const [
+        0,
+        1,
+        3,
+        4,
+      ].contains(funcController.barIndex.value);
+      return Scaffold(
+        // Kontent pastki panel ostidan ham oʻtadi — panel shisha kabi
+        // xiralashtirib koʻrsatadi. Roʻyxatlar oxiriga panel balandligicha
+        // boʻshliq qoʻshilgan (`MediaQuery.paddingOf(context).bottom`),
+        // shuning uchun oxirgi element panel ostida qolib ketmaydi.
+        extendBody: true,
+        appBar:
+            funcController.barIndex.value == 2
+                ? null
+                : AppBar(
+                  titleTextStyle:
+                      navyHeader
+                          ? Theme.of(
+                            context,
+                          ).appBarTheme.titleTextStyle?.copyWith(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                          )
+                          : null,
+                  actionsIconTheme:
+                      navyHeader
+                          ? const IconThemeData(color: Colors.white)
+                          : null,
+                  surfaceTintColor: navyHeader ? Colors.transparent : null,
+                  backgroundColor:
+                      navyHeader
+                          ? AppColors.primaryNavy
+                          : Theme.of(context).colorScheme.surface,
+                  foregroundColor:
+                      navyHeader
+                          ? Colors.white
+                          : Theme.of(context).colorScheme.onSurface,
+                  titleSpacing: 12,
+                  title: Obx(
+                    () =>
+                        funcController.barIndex.value == 4
+                            ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Orqaga'.tr,
+                                  onPressed:
+                                      () => funcController.setBarIndex(0),
+                                  icon: const Icon(
+                                    LucideIcons.arrowLeft,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                Flexible(
+                                  child: Text(
+                                    'Mening profilim'.tr,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            )
+                            : funcController.barIndex.value == 1
+                            ? Text('Saqlanganlar'.tr)
+                            : funcController.barIndex.value == 3
+                            ? Text('Chatlar'.tr)
+                            : _Wordmark(
+                              onDark: true,
+                              onTap: () => funcController.setBarIndex(0),
+                            ),
                   ),
-        ),
-        actions: [
-          Obx(() {
-            final barIndex = funcController.barIndex.value;
-            final showBell = barIndex == 0 || barIndex == 4;
-            final showRefresh = barIndex == 1 || barIndex == 3;
-            if (!showBell && !showRefresh) return const SizedBox.shrink();
-            return IconButton(
-              icon: Icon(showBell ? LucideIcons.bell : LucideIcons.refreshCw),
-              tooltip:
-                  showBell ? 'Bildirishnomalar'.tr : 'Xabarlarni yangilash'.tr,
-              onPressed: () {
-                if (showBell) {
-                  Get.toNamed('/notifications');
-                } else {
-                  if (barIndex == 3) {
-                    Get.find<MessagesController>().fetchMessages();
-                  } else if (barIndex == 1) {
-                    Get.find<ApiController>().fetchWishlist();
-                  }
-                }
-              },
-            );
-          }),
-          Obx(
-            () =>
-                funcController.barIndex.value == 4
-                    ? IconButton(
-                      icon: const Icon(LucideIcons.settings),
-                      tooltip: 'Sozlamalar'.tr,
-                      onPressed: () => Get.toNamed('/settings'),
-                    )
-                    : const SizedBox.shrink(),
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      body: Obx(() {
-        final index = funcController.barIndex.value;
-        _visited.add(index);
+                  actions: [
+                    Obx(() {
+                      final barIndex = funcController.barIndex.value;
+                      final showBell = barIndex == 0 || barIndex == 4;
+                      final showRefresh = barIndex == 1 || barIndex == 3;
+                      if (!showBell && !showRefresh) {
+                        return const SizedBox.shrink();
+                      }
+                      return IconButton(
+                        icon: Icon(
+                          showBell ? LucideIcons.bell : LucideIcons.refreshCw,
+                        ),
+                        tooltip:
+                            showBell
+                                ? 'Bildirishnomalar'.tr
+                                : barIndex == 1
+                                ? 'Saqlanganlarni yangilash'.tr
+                                : 'Xabarlarni yangilash'.tr,
+                        onPressed: () {
+                          if (showBell) {
+                            Get.toNamed('/notifications');
+                          } else {
+                            if (barIndex == 3) {
+                              Get.find<MessagesController>().fetchMessages();
+                            } else if (barIndex == 1) {
+                              Get.find<ApiController>().fetchWishlist();
+                            }
+                          }
+                        },
+                      );
+                    }),
+                    Obx(
+                      () =>
+                          funcController.barIndex.value == 4
+                              ? IconButton(
+                                icon: const Icon(LucideIcons.settings),
+                                tooltip: 'Sozlamalar'.tr,
+                                onPressed: () => Get.toNamed('/settings'),
+                              )
+                              : const SizedBox.shrink(),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                ),
+        body: Obx(() {
+          final index = funcController.barIndex.value;
+          _visited.add(index);
 
-        return IndexedStack(
-          index: index,
-          children: [
-            for (var i = 0; i < _pages.length; i++)
-              if (_visited.contains(i))
-                // Koʻrinmayotgan boʻlimda animatsiyalar (masalan, xarita
-                // siljishi) toʻxtaydi — orqa fonda kadr talab qilmaydi.
-                TickerMode(enabled: i == index, child: _pages[i])
-              else
-                const SizedBox.shrink(),
-          ],
-        );
-      }),
-      bottomNavigationBar: Obx(
-        () => GlassTabBar(
-          tabs: _tabs,
-          currentIndex: funcController.barIndex.value,
-          onSelect: (index) {
-            funcController.setBarIndex(index);
-            if (index == 3 && Get.isRegistered<MessagesController>()) {
-              Get.find<MessagesController>().fetchMessages();
-            }
-          },
+          return IndexedStack(
+            index: index,
+            children: [
+              for (var i = 0; i < _pages.length; i++)
+                if (_visited.contains(i))
+                  // Koʻrinmayotgan boʻlimda animatsiyalar (masalan, xarita
+                  // siljishi) toʻxtaydi — orqa fonda kadr talab qilmaydi.
+                  TickerMode(enabled: i == index, child: _pages[i])
+                else
+                  const SizedBox.shrink(),
+            ],
+          );
+        }),
+        bottomNavigationBar: Obx(
+          () => GlassTabBar(
+            tabs: _tabs,
+            currentIndex: funcController.barIndex.value,
+            onSelect: (index) {
+              funcController.setBarIndex(index);
+              if (index == 3 && Get.isRegistered<MessagesController>()) {
+                Get.find<MessagesController>().fetchMessages();
+              }
+            },
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 }
 
@@ -206,18 +250,33 @@ class _Wordmark extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                LucideIcons.briefcaseBusiness,
-                size: 21,
-                color: onDark ? Colors.white : theme.colorScheme.onSurface,
-              ),
+              const IshtopchiLogo(36),
               const SizedBox(width: 9),
-              Text(
-                'Ishtopchi',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontSize: 19,
-                  letterSpacing: -0.4,
-                  color: onDark ? Colors.white : theme.colorScheme.onSurface,
+              Flexible(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Ishtopchi',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontSize: 19,
+                        letterSpacing: -0.4,
+                        color:
+                            onDark ? Colors.white : theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    if (MediaQuery.textScalerOf(context).scale(14) < 16)
+                      Text(
+                        'Ish, xizmat va imkoniyatlar platformasi'.tr,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.white,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],

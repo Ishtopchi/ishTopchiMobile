@@ -34,25 +34,35 @@ class LoginScreenState extends State<LoginScreen> {
     filter: {'#': RegExp(r'[0-9]')},
   );
 
+  static const _terms = String.fromEnvironment('ISHTOPCHI_TERMS_URL');
+  final _phoneFocus = FocusNode();
   bool _registerMode = false;
   bool _sendingCode = false;
   String? _codeError;
 
   @override
   void dispose() {
+    _phoneFocus.dispose();
     _phoneController.dispose();
     super.dispose();
   }
 
   Future<void> _sendCode() async {
+    if (_sendingCode || controller.isLoading.value) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _sendingCode = true);
     try {
-      final sent = await apiController.generateOtp(_phoneFormatter.getUnmaskedText());
+      final sent = await apiController.generateOtp(
+        _phoneFormatter.getUnmaskedText(),
+      );
       if (mounted) {
-        setState(() => _codeError = sent
-            ? null
-            : 'Kod yuborilmadi. Internet va telefon raqamini tekshirib, qayta urinib ko‘ring.');
+        setState(
+          () =>
+              _codeError =
+                  sent
+                      ? null
+                      : 'Kod yuborilmadi. Internet va telefon raqamini tekshirib, qayta urinib ko‘ring.',
+        );
       }
     } finally {
       if (mounted) setState(() => _sendingCode = false);
@@ -61,8 +71,21 @@ class LoginScreenState extends State<LoginScreen> {
 
   Future<void> _openPrivacy() async {
     final uri = Uri.parse('https://ishtopchi.uz/uz/privacy');
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    await _document(uri);
+  }
+
+  Future<void> _document(Uri uri) async {
+    try {
+      if (uri.scheme == 'https' &&
+          uri.host.isNotEmpty &&
+          await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        return;
+      }
+    } catch (_) {}
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Hujjatni ochib bo‘lmadi.')));
     }
   }
 
@@ -272,7 +295,10 @@ class LoginScreenState extends State<LoginScreen> {
                                 ),
                                 if (_codeError != null) ...[
                                   const SizedBox(height: 10),
-                                  Text(_codeError!, style: TextStyle(color: colors.error)),
+                                  Text(
+                                    _codeError!,
+                                    style: TextStyle(color: colors.error),
+                                  ),
                                 ],
                               ],
                             ),
@@ -308,7 +334,10 @@ class LoginScreenState extends State<LoginScreen> {
                             if (message == null) return const SizedBox.shrink();
                             return Padding(
                               padding: const EdgeInsets.only(top: 10),
-                              child: Text(message, style: TextStyle(color: colors.error)),
+                              child: Text(
+                                message,
+                                style: TextStyle(color: colors.error),
+                              ),
                             );
                           }),
                           const SizedBox(height: 22),
@@ -324,7 +353,7 @@ class LoginScreenState extends State<LoginScreen> {
                               height: 1.4,
                             ),
                           ),
-                          if (!_registerMode) ...[
+                          ...[
                             const SizedBox(height: 3),
                             TextButton(
                               onPressed: _openPrivacy,
@@ -337,6 +366,11 @@ class LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                           ],
+                          if (_terms.isNotEmpty)
+                            TextButton(
+                              onPressed: () => _document(Uri.parse(_terms)),
+                              child: Text('Foydalanish shartlari'.tr),
+                            ),
                           const SizedBox(height: 4),
                           Center(
                             child: TextButton.icon(
@@ -368,13 +402,22 @@ class LoginScreenState extends State<LoginScreen> {
     final colors = Theme.of(context).colorScheme;
     return TextFormField(
       controller: _phoneController,
+      focusNode: _phoneFocus,
       keyboardType: TextInputType.phone,
       textInputAction: TextInputAction.done,
       inputFormatters: [_phoneFormatter],
       onFieldSubmitted: (_) => _sendCode(),
       decoration: InputDecoration(
-        prefixIcon: const Icon(LucideIcons.phone, size: 19),
-        prefixText: '+998  ',
+        prefixIcon: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(width: 13),
+            Icon(LucideIcons.phone, size: 19),
+            SizedBox(width: 10),
+            Text('+998', style: TextStyle(fontWeight: FontWeight.w700)),
+            SizedBox(width: 14),
+          ],
+        ),
         hintText: '90 123 45 67',
         hintStyle: TextStyle(color: colors.onSurface.withValues(alpha: .4)),
       ),
@@ -388,8 +431,26 @@ class LoginScreenState extends State<LoginScreen> {
 
   Widget _buildSocialButtons() {
     return Obx(() {
-      final loading = controller.isLoading.value;
+      final loading = controller.isLoading.value || _sendingCode;
       final buttons = <Widget>[
+        _SocialButton(
+          icon: const FaIcon(
+            FontAwesomeIcons.telegram,
+            color: Color(0xff159ddd),
+            size: 22,
+          ),
+          label: 'Telegram',
+          onTap:
+              loading
+                  ? null
+                  : () {
+                    if (_phoneFormatter.getUnmaskedText().length != 9) {
+                      _phoneFocus.requestFocus();
+                    } else {
+                      _sendCode();
+                    }
+                  },
+        ),
         _SocialButton(
           icon: const FaIcon(
             FontAwesomeIcons.google,
@@ -399,19 +460,23 @@ class LoginScreenState extends State<LoginScreen> {
           label: 'Google',
           onTap: loading ? null : _signInWithGoogle,
         ),
-        if (kIsWeb || Platform.isIOS)
+        if (!kIsWeb && Platform.isIOS)
           _SocialButton(
             icon: const FaIcon(FontAwesomeIcons.apple, size: 21),
             label: 'Apple',
             onTap: loading ? null : _signInWithApple,
           ),
       ];
-      return Row(
+      return Column(
         children: [
-          for (var i = 0; i < buttons.length; i++) ...[
-            if (i > 0) const SizedBox(width: 10),
-            Expanded(child: buttons[i]),
-          ],
+          Row(
+            children: [
+              Expanded(child: buttons.first),
+              const SizedBox(width: 10),
+              Expanded(child: buttons[1]),
+            ],
+          ),
+          if (buttons.length > 2) ...[const SizedBox(height: 10), buttons.last],
         ],
       );
     });
@@ -472,7 +537,7 @@ class _ModeSwitch extends StatelessWidget {
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: colors.surfaceContainerHighest.withValues(alpha: .72),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(28),
       ),
       child: Row(
         children: [
@@ -489,10 +554,10 @@ class _ModeSwitch extends StatelessWidget {
     return Expanded(
       child: Material(
         color: selected ? colors.primary : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(25),
         child: InkWell(
           onTap: () => onChanged(value),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(25),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Text(
@@ -527,13 +592,29 @@ class _SocialButton extends StatelessWidget {
     return OutlinedButton(
       onPressed: onTap,
       style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+        backgroundColor: colors.surface,
+        elevation: 2,
+        shadowColor: colors.primary.withValues(alpha: .14),
         minimumSize: const Size.fromHeight(48),
         side: BorderSide(color: colors.outlineVariant),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
-        children: [icon, const SizedBox(width: 9), Text(label)],
+        children: [
+          icon,
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: colors.onSurface,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

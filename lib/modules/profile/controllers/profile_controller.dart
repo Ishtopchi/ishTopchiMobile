@@ -9,7 +9,7 @@ import '../../../config/routes/app_routes.dart';
 import '../../../config/theme/app_colors.dart';
 import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
-import '../../../controllers/theme_controller.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import '../views/about_app_screen.dart';
 import '../views/devices_screen.dart';
 import '../views/edit_profile_screen.dart';
@@ -21,7 +21,17 @@ import '../views/support_screen.dart';
 import '../../../core/services/show_toast.dart';
 
 class ProfileController extends GetxController {
-  final appVersion = '1.0.5';
+  final _version = '—'.obs;
+  String get appVersion => _version.value;
+  Future<void> _readVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      _version.value = '${info.version} (${info.buildNumber})';
+    } catch (_) {
+      _version.value = '—';
+    }
+  }
+
   RxBool get hasToken => funcController.hasToken;
   final RxBool isLoadingUser = false.obs;
   final RxBool isLoadingRegions = false.obs;
@@ -41,6 +51,7 @@ class ProfileController extends GetxController {
   @override
   void onInit() {
     super.onInit();
+    _readVersion();
     _checkTokenAndLoadUser();
     loadRegions();
     _sessionWorker = ever<bool>(hasToken, (signedIn) {
@@ -54,40 +65,14 @@ class ProfileController extends GetxController {
     super.onClose();
   }
 
-  void launchExternalUrl(String url) async {
-    // Map web URLs to deep link schemes
-    final Map<String, String> deepLinkMap = {
-      'https://t.me//': 'tg://resolve?domain=',
-      'https://www.instagram.com/': 'instagram://user?username=',
-      'https://instagram.com/': 'instagram://user?username=',
-    };
-
-    String deepLinkUrl = url;
-    String fallbackUrl = url;
-
-    // Check if URL matches any deep link pattern
-    for (var entry in deepLinkMap.entries) {
-      if (url.startsWith(entry.key)) {
-        final username = url.substring(entry.key.length);
-        deepLinkUrl = '${entry.value}$username';
-        break;
-      }
+  static void launchExternalUrl(String url) async {
+    try {
+      if (await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication))
+        return;
+    } catch (_) {
+      // The device may have no browser or matching application.
     }
-
-    // Try to launch deep link first
-    final deepLinkUri = Uri.parse(deepLinkUrl);
-    if (await canLaunchUrl(deepLinkUri)) {
-      await launchUrl(deepLinkUri, mode: LaunchMode.externalApplication);
-      return;
-    }
-
-    // Fall back to web URL
-    final webUri = Uri.parse(fallbackUrl);
-    if (await canLaunchUrl(webUri)) {
-      await launchUrl(webUri, mode: LaunchMode.externalApplication);
-    } else {
-      Get.snackbar('Xatolik', 'Havola ochilmadi');
-    }
+    Get.snackbar('Xatolik'.tr, 'Havolani ochib bo‘lmadi'.tr);
   }
 
   void onLoginTap() => Get.offNamed('/login');
@@ -242,7 +227,6 @@ class ProfileController extends GetxController {
   void onNotificationsTap() => Get.toNamed(AppRoutes.notifications);
 
   void onLogoutTap() {
-    final ThemeController themeController = Get.find<ThemeController>();
     Get.dialog(
       AlertDialog(
         backgroundColor: AppColors.cardColor,

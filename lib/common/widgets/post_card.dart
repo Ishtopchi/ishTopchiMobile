@@ -28,7 +28,13 @@ class PostCard extends StatelessWidget {
 
   final bool mePost;
 
-  const PostCard({super.key, required this.post, required this.mePost});
+  final bool? grid;
+  const PostCard({
+    super.key,
+    this.grid,
+    required this.post,
+    required this.mePost,
+  });
 
   /// Surat nisbati katak koʻrinishida.
   static const double _mediaAspectRatio = 16 / 9;
@@ -104,6 +110,14 @@ class PostCard extends StatelessWidget {
     double line(TextStyle? style, [int lines = 1]) =>
         _textHeight(context, style, lines: lines);
 
+    if (!mePost) {
+      final meta = math.max(13.0, line(_metaStyle(theme)));
+      return _bodyPadding.vertical +
+          line(_titleStyle(theme, compact: true), 2) +
+          3 * meta +
+          line(_salaryStyle(theme), 2) +
+          24;
+    }
     final summary =
         line(_titleStyle(theme, compact: true)) +
         _gapS +
@@ -208,7 +222,7 @@ class PostCard extends StatelessWidget {
     // qurgan ekran (`Obx`) rejim almashganda kartalarni baribir qayta
     // quradi. Ilgari har bir karta alohida `Obx` ochib, oʻsha signalga
     // obuna boʻlardi — kartalar soniga proporsional ortiqcha ish.
-    return funcController.isGridView.value
+    return (grid ?? funcController.isGridView.value)
         ? _CardShell(
           onTap: () => _openDetail(),
           child: _buildGrid(context, apiController, funcController),
@@ -230,6 +244,100 @@ class PostCard extends StatelessWidget {
 
   // ── Koʻrinishlar ──────────────────────────────────────────────────
 
+  (String, Color) get _kindStyle =>
+      _isService
+          ? ('Xizmat', const Color(0xff008155))
+          : switch (post.jobType) {
+            'DAILY' => ('Kunlik ish', const Color(0xffbc5100)),
+            'REMOTE' => ('Masofaviy ish', const Color(0xff7136c4)),
+            _ => (
+              post.jobType == null ? 'Ish e’loni' : _jobTypeLabel(post.jobType),
+              const Color(0xff124ecd),
+            ),
+          };
+
+  Widget _publicBody(BuildContext context) {
+    final theme = Theme.of(context);
+    final tint = _kindStyle.$2;
+    final name =
+        [
+          post.user?.firstName,
+          post.user?.lastName,
+        ].whereType<String>().join(' ').trim();
+    final meta = _metaStyle(theme);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          post.title ?? '',
+          style: _titleStyle(
+            theme,
+            compact: true,
+          )?.copyWith(fontWeight: FontWeight.w800),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: 4),
+        if (name.isNotEmpty)
+          _buildMetaRow(
+            context,
+            post.user?.verified == true
+                ? LucideIcons.badgeCheck
+                : Icons.business_outlined,
+            name,
+          ),
+        if (post.district?.name != null)
+          _buildMetaRow(context, LucideIcons.mapPin, post.district.name),
+        const Spacer(),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+          decoration: BoxDecoration(
+            color: tint.withValues(alpha: .12),
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Text(
+            priceText(post),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: _salaryStyle(theme)?.copyWith(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color:
+                  theme.brightness == Brightness.dark
+                      ? theme.colorScheme.onSurface
+                      : tint,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              flex: 2,
+              child: Text(
+                _relativeDate(post.createdAt),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: meta,
+              ),
+            ),
+            Icon(LucideIcons.eye, size: 13, color: _muted(theme)),
+            const SizedBox(width: 3),
+            Flexible(
+              child: Text(
+                _groupDigits(post.views ?? 0),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: meta,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _buildGrid(
     BuildContext context,
     ApiController apiController,
@@ -249,6 +357,35 @@ class PostCard extends StatelessWidget {
               right: 8,
               child: _buildActionBadge(context, apiController, funcController),
             ),
+            if (!mePost && !_isService)
+              Positioned(
+                left: 6,
+                bottom: 5,
+                right: 6,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _kindStyle.$2,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Text(
+                      _kindStyle.$1,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (mePost)
               Positioned(top: 8, left: 8, child: _buildOwnStatus(context)),
             if (_isService)
@@ -260,7 +397,10 @@ class PostCard extends StatelessWidget {
         Expanded(
           child: Padding(
             padding: _bodyPadding,
-            child: _buildBody(context, funcController),
+            child:
+                mePost
+                    ? _buildBody(context, funcController)
+                    : _publicBody(context),
           ),
         ),
       ],
@@ -284,6 +424,128 @@ class PostCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
+    if (!mePost) {
+      final name =
+          '${post.user?.firstName ?? ""} ${post.user?.lastName ?? ""}'.trim();
+      final (badge, tint) = _kindStyle;
+      final detail = theme.textTheme.bodySmall?.copyWith(fontSize: 12);
+      Widget line(IconData icon, String text) => Row(
+        children: [
+          Icon(icon, size: 14),
+          const SizedBox(width: 5),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: detail,
+            ),
+          ),
+        ],
+      );
+      return Padding(
+        padding: const EdgeInsets.all(8),
+        child: Row(
+          children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Stack(
+                  children: [
+                    _buildThumbnail(context),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: tint,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            badge,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_isService) _serviceBadge(),
+              ],
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          post.title ?? 'E’lon',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      _buildActionBadge(
+                        context,
+                        apiController,
+                        funcController,
+                        subtle: true,
+                      ),
+                    ],
+                  ),
+                  if (name.isNotEmpty) line(Icons.business_outlined, name),
+                  if (post.district?.name != null)
+                    line(Icons.location_on_outlined, post.district.name),
+                  if (!_isService && post.employmentType != null)
+                    line(
+                      Icons.schedule,
+                      _employmentTypeLabel(post.employmentType),
+                    ),
+                  Container(
+                    margin: const EdgeInsets.symmetric(vertical: 5),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 3,
+                      horizontal: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tint.withValues(alpha: .11),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      priceText(post),
+                      style: detail?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color:
+                            theme.brightness == Brightness.dark
+                                ? colors.onSurface
+                                : tint,
+                      ),
+                    ),
+                  ),
+                  _buildListStats(context),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.all(14),
       child: Column(
@@ -445,7 +707,7 @@ class PostCard extends StatelessWidget {
         // Maosh — eʼlonning eng muhim raqami: urgʻu rangida va oʻqish
         // oson boʻlishi uchun uchtalab guruhlangan.
         Text(
-          _priceText(post),
+          priceText(post),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: _salaryStyle(
@@ -597,7 +859,7 @@ class PostCard extends StatelessWidget {
       (post is MePostInterface &&
           (post as MePostInterface).postType == 'SERVICE');
 
-  static String _priceText(dynamic post) {
+  static String priceText(dynamic post) {
     final service =
         (post is PostInterface && post.postType == 'SERVICE') ||
         (post is MePostInterface && post.postType == 'SERVICE');
@@ -710,10 +972,7 @@ class PostCard extends StatelessWidget {
   }
 
   Widget _imageFallback(BuildContext context) {
-    final accent =
-        post.postType == 'SERVICE'
-            ? const Color(0xFF188E83)
-            : Theme.of(context).colorScheme.primary;
+    final accent = _kindStyle.$2;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -736,7 +995,11 @@ class PostCard extends StatelessWidget {
           child: Icon(
             post.postType == 'SERVICE'
                 ? LucideIcons.wrench
-                : LucideIcons.briefcaseBusiness,
+                : switch (post.jobType) {
+                  'DAILY' => LucideIcons.calendarDays,
+                  'REMOTE' => LucideIcons.laptop,
+                  _ => LucideIcons.briefcaseBusiness,
+                },
             color: accent,
             size: 25,
           ),
@@ -801,7 +1064,7 @@ class PostCard extends StatelessWidget {
         const SizedBox(height: _gapL),
         // Maosh — kartaning eng muhim raqami, shuning uchun urgʻu rangida.
         Text(
-          _priceText(post),
+          priceText(post),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: _salaryStyle(theme),

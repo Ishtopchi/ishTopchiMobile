@@ -1,5 +1,7 @@
 # Ishtopchi - Ish Topish va E‘lon Joylash Ilovasi
 
+**[iOS 1.1.32 (46) — Mac uchun yangilash va sinov yo‘riqnomasi](docs/IOS-1.1.32.md)**
+
 ## Loyiha haqida
 
 **Ishtopchi** - Flutter asosida ishlab chiqilgan mobil ilova bo‘lib, ish beruvchilar va ish qidiruvchilar uchun mo‘ljallangan. Ish beruvchilar vakansiya e‘lonlarini joylashtirishi, ish qidiruvchilar esa mos keladigan ishlarni qidirish, filtrlar orqali natijalarni toraytirish va yoqtirgan e‘lonlarni saqlash imkoniyatiga ega. Ilovaga Google Account yoki Telegram OTP orqali kirish mumkin. Ilova zamonaviy, foydalanuvchilarga qulay interfeys orqali ish topish va e‘lon joylash jarayonini soddalashtiradi.

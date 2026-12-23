@@ -1,3 +1,4 @@
+import '../../profile/views/account_ui.dart' show accountBar;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -718,8 +719,11 @@ class _PostDetailScreenState extends State<PostDetailScreen>
       () => Scaffold(
         backgroundColor: AppColors.backgroundColor,
         // Panel uslubi mavzudagi `appBarTheme` dan keladi.
-        appBar: AppBar(
-          title: Text('E’lon tafsilotlari'.tr),
+        appBar: accountBar(
+          context,
+          widget.post.postType == 'SERVICE'
+              ? 'Xizmat tafsilotlari'.tr
+              : 'E’lon tafsilotlari'.tr,
           actions: [
             Obx(() {
               final isFavorite = funcController.wishList.any(
@@ -732,17 +736,8 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutBack,
                   child: Icon(
-                    widget.post.postType == 'SERVICE'
-                        ? (isFavorite ? Icons.favorite : Icons.favorite_border)
-                        : (isFavorite
-                            ? LucideIcons.bookmarkCheck
-                            : LucideIcons.bookmark),
-                    color:
-                        isFavorite
-                            ? (widget.post.postType == 'SERVICE'
-                                ? AppColors.red
-                                : AppColors.primaryNavy)
-                            : AppColors.textSecondaryColor,
+                    isFavorite ? Icons.favorite : Icons.favorite_border,
+                    color: isFavorite ? AppColors.red : Colors.white,
                     size: 22,
                   ),
                 ),
@@ -1552,38 +1547,56 @@ class _PostDetailScreenState extends State<PostDetailScreen>
         widget.post.serviceAvailability == 'BUSY' ||
         widget.post.serviceAvailability == 'INACTIVE' ||
         serviceSummary?['profile']?['availability'] == 'BUSY' ||
-        serviceSummary?['profile']?['availability'] == 'INACTIVE';
+        serviceSummary?['profile']?['availability'] == 'INACTIVE' ||
+        (serviceSummary?['profile']?['availability'] == null &&
+            const {
+              'BUSY',
+              'INACTIVE',
+            }.contains(widget.post.serviceProvider?.availability));
     return Column(
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: PremiumButton(
-                label: 'Qo‘ng‘iroq',
-                icon: LucideIcons.phone,
-                secondary: true,
-                onPressed:
-                    phone == null || phone.isEmpty
-                        ? null
-                        : () {
-                          if (funcController.getToken()?.isNotEmpty == true) {
-                            _showPhoneActions(context, phone);
-                          } else {
-                            _showLoginPromptDialog(context);
-                          }
-                        },
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: PremiumButton(
-                label: 'Chatda yozish',
-                icon: LucideIcons.messageCircle,
-                secondary: true,
-                onPressed: () => _openServiceChat(context),
-              ),
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, bounds) {
+            final narrow =
+                bounds.maxWidth < 350 ||
+                MediaQuery.textScalerOf(context).scale(14) > 16;
+            final width = narrow ? bounds.maxWidth : (bounds.maxWidth - 8) / 2;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                SizedBox(
+                  width: width,
+                  child: PremiumButton(
+                    label: 'Qo‘ng‘iroq',
+                    icon: LucideIcons.phone,
+                    secondary: true,
+                    onPressed:
+                        phone == null || phone.isEmpty
+                            ? null
+                            : () {
+                              if (funcController.getToken()?.isNotEmpty ==
+                                  true) {
+                                _showPhoneActions(context, phone);
+                              } else {
+                                _showLoginPromptDialog(context);
+                              }
+                            },
+                  ),
+                ),
+
+                SizedBox(
+                  width: width,
+                  child: PremiumButton(
+                    label: 'Chatda yozish',
+                    icon: LucideIcons.messageCircle,
+                    secondary: true,
+                    onPressed: () => _openServiceChat(context),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
         const SizedBox(height: 8),
         PremiumButton(

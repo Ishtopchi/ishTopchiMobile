@@ -2,10 +2,18 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter/services.dart';
+import '../../../common/widgets/not_logged.dart';
+import '../../favorites/views/favorites_screen.dart';
+import '../controllers/profile_controller.dart';
+import 'account_ui.dart';
+import 'account_stats.dart';
+import 'devices_screen.dart';
+import 'help_center_screen.dart';
+import 'about_app_screen.dart';
+import '../../../common/widgets/social_links.dart';
 import '../../../common/widgets/app_ui.dart';
-import '../../../config/theme/app_theme.dart';
+
 import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
 import '../../../core/models/user_me.dart';
@@ -21,10 +29,15 @@ import 'phone_link_dialog.dart';
 
 /// Foydalanuvchining oʻz profili: statistika va maʼlumotlar.
 class MyProfileScreen extends StatefulWidget {
-  const MyProfileScreen({super.key, this.embedded = false});
+  const MyProfileScreen({
+    super.key,
+    this.embedded = false,
+    this.section = "home",
+  });
 
   /// Profil tabining ichida ochilganda asosiy navigatsiyani saqlaydi.
   final bool embedded;
+  final String section;
 
   @override
   MyProfileScreenState createState() => MyProfileScreenState();
@@ -38,7 +51,13 @@ class MyProfileScreenState extends State<MyProfileScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      apiController.fetchUserStats();
+      if (!mounted ||
+          widget.section != 'home' ||
+          funcController.globalToken.isEmpty) {
+        return;
+      }
+      loadOrders();
+      loadJobCount();
       apiController.fetchWishlist();
     });
   }
@@ -74,25 +93,6 @@ class MyProfileScreenState extends State<MyProfileScreen> {
     return '$apiOrigin/$path';
   }
 
-  int _profileCompletion(UserMe? user) {
-    final data = user?.data;
-    if (data == null) return 0;
-    final fields = [
-      data.firstName,
-      data.lastName,
-      data.birthDate,
-      data.gender,
-      data.district,
-      data.profilePicture,
-    ];
-    final filled =
-        fields.where((value) {
-          if (value == null) return false;
-          return value is! String || value.trim().isNotEmpty;
-        }).length;
-    return (filled * 100 / fields.length).round();
-  }
-
   String _phoneNumber(UserMe? user) {
     for (final provider in user?.data?.authProviders ?? const []) {
       if (provider.providerType == 'PHONE_NUMBER') {
@@ -108,423 +108,543 @@ class MyProfileScreenState extends State<MyProfileScreen> {
     return 'Kiritilmagan'.tr;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Obx(() {
-      final user = funcController.userMe.value;
-      final menuItems = <Widget>[
-        AppTile(
-          grouped: true,
-          icon: LucideIcons.megaphone,
-          title: 'E’lonlarim'.tr,
-          subtitle: 'Ko‘rishlar, tahrirlash va e’lon holati'.tr,
-          onTap: () => Get.to(() => const MyPostsScreen()),
-        ),
-        AppTile(
-          grouped: true,
-          icon: LucideIcons.fileText,
-          title: 'Rezyumelarim'.tr,
-          subtitle: 'Rezyumelarni yaratish va boshqarish'.tr,
-          trailing: Text(
-            '${user.data?.resumes?.length ?? 0}/5',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.primary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          onTap: () => Get.to(() => const MyResumesScreen()),
-        ),
-        AppTile(
-          grouped: true,
-          icon: LucideIcons.send,
-          title: 'Murojaatlarim'.tr,
-          subtitle: 'Yuborilgan ish murojaatlari'.tr,
-          onTap: () => Get.to(() => const MyApplicationsScreen()),
-        ),
-        AppTile(
-          grouped: true,
-          icon: LucideIcons.wrench,
-          title: 'Xizmatlarim'.tr,
-          subtitle: 'Xizmat, bandlik va buyurtmalar'.tr,
-          onTap: () => Get.to(() => const ServiceProviderScreen()),
-        ),
-        ..._contactAndPrivacyTiles(user),
-        AppTile(
-          grouped: true,
-          icon: LucideIcons.headset,
-          title: 'Qo‘llab-quvvatlash'.tr,
-          subtitle: 'Telefon yoki Telegram orqali bog‘lanish'.tr,
-          onTap: () => Get.to(() => const SupportScreen()),
-        ),
-      ];
+  int? orderCount;
+  int? jobCount;
+  Future<void> loadJobCount() async {
+    try {
+      final items = await apiController.accountPosts();
+      if (mounted)
+        setState(
+          () => jobCount = items.where((p) => p.postType != 'SERVICE').length,
+        );
+    } catch (_) {
+      if (mounted) setState(() => jobCount = null);
+    }
+  }
 
-      final content = ListView(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          8,
-          16,
-          widget.embedded ? 110 + MediaQuery.paddingOf(context).bottom : 28,
+  Future<void> openJobs() async {
+    await Get.to(() => const MyPostsScreen());
+    if (mounted) await loadJobCount();
+  }
+
+  bool saving = false;
+  Future<void> reload() async {
+    if (!mounted || funcController.globalToken.isEmpty) return;
+    await Future.wait([loadJobCount(), apiController.getMe(), loadOrders()]);
+  }
+
+  Future<void> loadOrders() async {
+    if (!ApiController.serviceApiEnabled ||
+        funcController.globalToken.isEmpty) {
+      return;
+    }
+    final session = funcController.globalToken.value;
+    try {
+      final list = await apiController.fetchMyServiceOrders();
+      if (mounted && session == funcController.globalToken.value) {
+        setState(() => orderCount = list.length);
+      }
+    } catch (_) {
+      if (mounted) setState(() => orderCount = null);
+    }
+  }
+
+  void edit() => Get.to(() => const EditProfileScreen());
+  void settings() => Get.toNamed('/settings');
+  void services({bool orders = false}) async {
+    await Get.to(() => ServiceProviderScreen(openOrders: orders));
+    if (mounted) await loadOrders();
+  }
+
+  void saved() {
+    if (widget.embedded) {
+      funcController.setBarIndex(1);
+    } else {
+      Get.to(() => const FavoritesScreen());
+    }
+  }
+
+  void security() => Get.to(
+    () => const MyProfileScreen(section: 'security'),
+    preventDuplicates: false,
+  );
+  void personal() => Get.to(
+    () => const MyProfileScreen(section: 'personal'),
+    preventDuplicates: false,
+  );
+
+  @override
+  Widget build(BuildContext context) => Obx(() {
+    if (funcController.globalToken.isEmpty) {
+      return widget.embedded
+          ? const NotLogged()
+          : AccountPage(title: 'Profil'.tr, child: const NotLogged());
+    }
+    final user = funcController.userMe.value;
+    final data = user.data;
+    final name =
+        [data?.firstName, data?.lastName].whereType<String>().join(' ').trim();
+    final url = _getProfileUrl(data?.profilePicture);
+    final verified = data?.verified == true;
+    final avatar = CircleAvatar(
+      radius: 32,
+      backgroundColor: Colors.white,
+      child: ClipOval(
+        child: SizedBox.square(
+          dimension: 60,
+          child:
+              url == null
+                  ? const Icon(Icons.person, color: accountNavy, size: 34)
+                  : CachedNetworkImage(
+                    imageUrl: url,
+                    fit: BoxFit.cover,
+                    errorWidget:
+                        (_, _, _) =>
+                            const Icon(Icons.person, color: accountNavy),
+                  ),
+        ),
+      ),
+    );
+    final displayName = name.isEmpty ? 'Foydalanuvchi'.tr : name;
+    final identity = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      children: [
+        Text(
+          displayName,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 19,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        if (verified)
+          const Icon(Icons.verified, color: Color(0xff56adff), size: 21),
+      ],
+    );
+    if (widget.section == 'personal') {
+      final id = data?.id;
+      final district = data?.district;
+      final address = [
+        district?.name,
+        district?.region?.name,
+      ].whereType<String>().join(', ');
+      return AccountPage(
+        title: 'Mening profilim'.tr,
+        actions: [
+          IconButton(
+            onPressed: edit,
+            tooltip: 'Tahrirlash'.tr,
+            icon: const Icon(Icons.edit_outlined),
+          ),
+        ],
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            Container(
+              color: accountNavy,
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                children: [
+                  InkWell(
+                    onTap:
+                        url == null
+                            ? edit
+                            : () => Get.to(() => FullScreenImage(url: url)),
+                    child: avatar,
+                  ),
+                  const SizedBox(height: 10),
+                  identity,
+                  if (verified)
+                    Text(
+                      'Tasdiqlangan foydalanuvchi'.tr,
+                      style: const TextStyle(color: Color(0xffb4ffce)),
+                    ),
+                  if (id != null)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: '$id'));
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('ID nusxalandi'.tr)),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.copy, size: 16),
+                      label: Text('ID #$id'),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                children: [
+                  AccountPanel([
+                    AccountRow(
+                      Icons.person_outline,
+                      'Ism, familiya va tug‘ilgan sana'.tr,
+                      [
+                        displayName,
+                        data?.birthDate?.split('T').first,
+                      ].whereType<String>().join('\n'),
+                      edit,
+                    ),
+                    ..._contactTiles(user),
+                    AccountRow(
+                      Icons.location_on_outlined,
+                      'Manzil'.tr,
+                      address.isEmpty ? 'Kiritilmagan'.tr : address,
+                      edit,
+                    ),
+                    if (DateTime.tryParse(data?.createdAt ?? '') != null)
+                      ListTile(
+                        leading: const Icon(Icons.calendar_today_outlined),
+                        title: Text('Ilovaga qo‘shilgan yil'.tr),
+                        subtitle: Text(
+                          '${DateTime.parse(data!.createdAt!).year}',
+                        ),
+                      ),
+                  ]),
+                  const SizedBox(height: 14),
+                  AccountPanel([
+                    AccountRow(
+                      Icons.dark_mode_outlined,
+                      'Ko‘rinish sozlamalari'.tr,
+                      'Tillar va qorong‘i rejim'.tr,
+                      settings,
+                    ),
+                    AccountRow(
+                      Icons.shield_outlined,
+                      'Xavfsizlik'.tr,
+                      'Maxfiylik va qurilmalar'.tr,
+                      security,
+                    ),
+                  ]),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    if (widget.section == 'security') {
+      return AccountPage(
+        title: 'Xavfsizlik'.tr,
+        child: ListView(
+          children: [
+            AccountHero(
+              Icons.shield_outlined,
+              'Akkauntingiz xavfsizligi'.tr,
+              'Aloqa ma’lumotlari va qurilmalarni boshqaring'.tr,
+            ),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: AccountPanel([
+                ..._contactTiles(user),
+                AccountRow(
+                  Icons.devices,
+                  'Faol seanslar'.tr,
+                  'Hisobga ulangan qurilmalar'.tr,
+                  () => Get.to(() => const DevicesScreen()),
+                ),
+                SwitchListTile(
+                  title: Text('Kengaytirilgan profil'.tr),
+                  subtitle: Text(
+                    'Suhbatdoshlarga email, tug‘ilgan sana va jinsni ko‘rsatish'
+                        .tr,
+                  ),
+                  value: data?.showExtendedProfile == true,
+                  onChanged:
+                      saving || data == null
+                          ? null
+                          : (v) async {
+                            setState(() => saving = true);
+                            try {
+                              await apiController.updateProfileVisibility(v);
+                            } catch (_) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Profil ko‘rinishini saqlab bo‘lmadi.'.tr,
+                                    ),
+                                  ),
+                                );
+                              }
+                            } finally {
+                              if (mounted) setState(() => saving = false);
+                            }
+                          },
+                ),
+                AccountRow(
+                  Icons.privacy_tip_outlined,
+                  'Maxfiylik siyosati'.tr,
+                  'Xavfsizlik qoidalari'.tr,
+                  () => Get.to(() => PrivacyScreen()),
+                ),
+              ]),
+            ),
+          ],
+        ),
+      );
+    }
+    final count =
+        apiController.wishlistFailed.value ||
+                apiController.wishlistLoading.value
+            ? '—'
+            : '${funcController.wishList.length}';
+    final stats = [
+      (
+        LucideIcons.megaphone,
+        jobCount?.toString() ?? '—',
+        'Mening e’lonlarim'.tr,
+        openJobs,
+      ),
+      (
+        LucideIcons.briefcaseBusiness,
+        orderCount?.toString() ?? '—',
+        'Buyurtmalar'.tr,
+        () => services(orders: true),
+      ),
+      (Icons.favorite, count, 'Saqlanganlar'.tr, saved),
+    ];
+    final content = RefreshIndicator(
+      onRefresh: reload,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.paddingOf(context).bottom + 22,
         ),
         children: [
-          AppReveal(child: _buildHeader(user)),
-          const SizedBox(height: 10),
-          if (_profileCompletion(user) < 100) ...[
-            _buildCompletion(user),
-            const SizedBox(height: 10),
-          ],
-          _buildStats(user),
-          const SizedBox(height: 12),
-          Material(
-            color:
-                Theme.of(context).cardTheme.color ??
-                Theme.of(context).colorScheme.surfaceContainer,
-            borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-            clipBehavior: Clip.antiAlias,
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [accountNavy, Color(0xff041d41), Color(0xff103d79)],
+              ),
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+            ),
             child: Column(
               children: [
-                for (var i = 0; i < menuItems.length; i++) ...[
-                  if (i > 0)
-                    Divider(
-                      height: 1,
-                      indent: 64,
-                      color: Theme.of(context).colorScheme.outlineVariant,
+                InkWell(
+                  onTap: personal,
+                  child: Row(
+                    children: [
+                      avatar,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            identity,
+                            Text(
+                              (verified
+                                      ? 'Tasdiqlangan foydalanuvchi'
+                                      : 'Foydalanuvchi')
+                                  .tr,
+                              style: const TextStyle(color: Colors.white70),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right, color: Colors.white),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                AccountPanel([
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Row(
+                      children: [
+                        for (final entry in stats)
+                          Expanded(
+                            child: InkWell(
+                              onTap: entry.$4,
+                              child: Column(
+                                children: [
+                                  Wrap(
+                                    alignment: WrapAlignment.center,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    spacing: 5,
+                                    children: [
+                                      Icon(
+                                        entry.$1,
+                                        size: 21,
+                                        color:
+                                            entry.$1 == Icons.favorite
+                                                ? Colors.red
+                                                : null,
+                                      ),
+                                      Text(
+                                        entry.$2,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 16,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Text(
+                                    entry.$3,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                  menuItems[i],
-                ],
+                  ),
+                ]),
+                const SizedBox(height: 12),
+                Material(
+                  color: Colors.transparent,
+                  child: Ink(
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [
+                          Color(0xff0e315e),
+                          Color(0xff0054ec),
+                          Color(0xff0632a0),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: Colors.white54),
+                    ),
+                    child: ListTile(
+                      visualDensity: VisualDensity.compact,
+                      onTap: () => Get.to(() => const SupportScreen()),
+                      leading: const Icon(
+                        LucideIcons.crown,
+                        color: Colors.amber,
+                        size: 34,
+                      ),
+                      title: const Text(
+                        'Ishtopchi Premium',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'Imkoniyatlar haqida so‘rash'.tr,
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                      trailing: const Icon(
+                        Icons.arrow_forward,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: _socialLink(
-                  icon: LucideIcons.send,
-                  label: 'Telegram'.tr,
-                  url: 'https://t.me/ishtopchi',
-                  subtitle: 'Bizning kanalimiz'.tr,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _socialLink(
-                  icon: FontAwesomeIcons.instagram.data,
-                  label: 'Instagram'.tr,
-                  url: 'https://instagram.com/ishtopchi',
-                  subtitle: 'Bizni kuzating'.tr,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-        ],
-      );
-
-      if (widget.embedded) return content;
-      return AppScreen(
-        title: 'Mening Profilim'.tr,
-        actions: [
-          IconButton(
-            tooltip: 'Bildirishnomalar'.tr,
-            onPressed: () => Get.toNamed('/notifications'),
-            icon: const Icon(LucideIcons.bell),
-          ),
-          IconButton(
-            tooltip: 'Sozlamalar'.tr,
-            onPressed: () => Get.toNamed('/settings'),
-            icon: const Icon(LucideIcons.settings),
-          ),
-        ],
-        child: content,
-      );
-    });
-  }
-
-  Widget _socialLink({
-    required IconData icon,
-    required String label,
-    required String url,
-    required String subtitle,
-  }) {
-    final theme = Theme.of(context);
-    return Material(
-      color: theme.cardTheme.color ?? theme.colorScheme.surfaceContainer,
-      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-        onTap:
-            () =>
-                launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Icon(icon, size: 25, color: theme.colorScheme.primary),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall,
-                    ),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 10.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Surat, ism va kirish usuli.
-  Widget _buildHeader(UserMe? user) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final data = user?.data;
-    final fullName = [
-      data?.firstName,
-      data?.lastName,
-    ].where((part) => part != null && part.trim().isNotEmpty).join(' ');
-    final imageUrl = _getProfileUrl(data?.profilePicture);
-    final location =
-        data?.district == null
-            ? 'Manzil kiritilmagan'.tr
-            : '${data!.district!.name}, ${data.district!.region?.name ?? ''}';
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: theme.cardTheme.color ?? colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-        border: Border.all(color: colors.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              GestureDetector(
-                onTap:
-                    imageUrl == null
-                        ? null
-                        : () => Get.to(FullScreenImage(url: imageUrl)),
-                child: Hero(
-                  tag: 'profile-image',
-                  child: Container(
-                    width: 58,
-                    height: 58,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: colors.primary.withValues(alpha: .18),
-                        width: 1,
-                      ),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child:
-                        imageUrl == null
-                            ? Container(
-                              color: colors.primary.withValues(alpha: .1),
-                              alignment: Alignment.center,
-                              child: Text(
-                                fullName.isEmpty
-                                    ? '?'
-                                    : fullName.substring(0, 1).toUpperCase(),
-                                style: theme.textTheme.headlineSmall?.copyWith(
-                                  color: colors.primary,
-                                ),
-                              ),
-                            )
-                            : Image.network(
-                              imageUrl,
-                              fit: BoxFit.cover,
-                              errorBuilder:
-                                  (context, _, _) => Container(
-                                    color: colors.primary.withValues(
-                                      alpha: .14,
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      fullName.isEmpty
-                                          ? '?'
-                                          : fullName
-                                              .substring(0, 1)
-                                              .toUpperCase(),
-                                      style: theme.textTheme.headlineSmall
-                                          ?.copyWith(color: colors.primary),
-                                    ),
-                                  ),
-                            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+            child: Column(
+              children: [
+                AccountPanel([
+                  AccountRow(
+                    LucideIcons.fileText,
+                    'Rezyume'.tr,
+                    'Rezyumelarni yaratish va boshqarish'.tr,
+                    () => Get.to(() => const MyResumesScreen()),
                   ),
-                ),
-              ),
-              const SizedBox(width: 13),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      fullName.isEmpty ? 'Ism yo‘q'.tr : fullName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: colors.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      location,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurface.withValues(alpha: .62),
-                      ),
-                    ),
-                    if (data?.verified == true) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        '✓ ${'Tasdiqlangan akkaunt'.tr}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: 'Profilni tahrirlash'.tr,
-                onPressed: () => Get.to(() => const EditProfileScreen()),
-                icon: const Icon(LucideIcons.pencil, size: 20),
-              ),
-            ],
+                  AccountRow(
+                    LucideIcons.megaphone,
+                    'Mening e’lonlarim'.tr,
+                    'Ko‘rishlar, tahrirlash va e’lon holati'.tr,
+                    openJobs,
+                  ),
+                  AccountRow(
+                    LucideIcons.wrench,
+                    'Xizmatlarim'.tr,
+                    'Xizmat, bandlik va buyurtmalar'.tr,
+                    () => services(),
+                  ),
+                  AccountRow(
+                    LucideIcons.shieldCheck,
+                    'Xavfsizlik'.tr,
+                    'Maxfiylik va qurilmalar'.tr,
+                    security,
+                  ),
+                  AccountRow(
+                    LucideIcons.bell,
+                    'Bildirishnomalar'.tr,
+                    'Muhim xabarlar va eslatmalar'.tr,
+                    () => Get.toNamed('/notifications'),
+                  ),
+                  AccountRow(
+                    LucideIcons.chartColumn,
+                    'Statistika'.tr,
+                    'E’lonlar va xizmatlar'.tr,
+                    () => Get.to(() => const AccountStats()),
+                  ),
+                  AccountRow(
+                    LucideIcons.circleHelp,
+                    'Yordam xizmati'.tr,
+                    'Savollar, taklif va muammolar'.tr,
+                    () => Get.to(() => const HelpCenterScreen()),
+                  ),
+                  AccountRow(
+                    LucideIcons.info,
+                    'Ilova haqida'.tr,
+                    'Versiya va maxfiylik siyosati'.tr,
+                    () => Get.to(() => AboutAppScreen()),
+                  ),
+                  AccountRow(
+                    LucideIcons.send,
+                    'Murojaatlarim'.tr,
+                    'Yuborilgan ish murojaatlari'.tr,
+                    () => Get.to(() => const MyApplicationsScreen()),
+                  ),
+                ]),
+                const SizedBox(height: 14),
+                AccountPanel([
+                  AccountRow(
+                    LucideIcons.logOut,
+                    'Akkauntdan chiqish'.tr,
+                    '',
+                    () => Get.find<ProfileController>().onLogoutTap(),
+                    danger: true,
+                  ),
+                ]),
+                const SizedBox(height: 12),
+                const SocialLinks(open: ProfileController.launchExternalUrl),
+              ],
+            ),
           ),
         ],
       ),
     );
-  }
-
-  /// Muhim raqamlar bitta ixcham qatorda ko‘rinadi.
-  Widget _buildStats(UserMe? user) {
-    return Obx(() {
-      final items = [
-        ('E’lon'.tr, funcController.meStats.value.data?.postcount ?? '—'),
-        ('Rezyume'.tr, (user?.data?.resumes?.length ?? 0).toString()),
-        ('Ko‘rish'.tr, funcController.meStats.value.data?.totalViews ?? '—'),
-      ];
-      final colors = Theme.of(context).colorScheme;
-      return Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          color: Theme.of(context).cardTheme.color ?? colors.surfaceContainer,
-          borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-          border: Border.all(color: colors.outlineVariant),
-        ),
-        child: Row(
-          children: [
-            for (var i = 0; i < items.length; i++) ...[
-              if (i > 0)
-                SizedBox(
-                  height: 38,
-                  child: VerticalDivider(
-                    width: 1,
-                    color: colors.outlineVariant,
-                  ),
-                ),
-              Expanded(
-                child: Column(
-                  children: [
-                    Text(
-                      items[i].$2.toString(),
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      items[i].$1,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: colors.onSurface.withValues(alpha: .6),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+    return widget.embedded
+        ? content
+        : AccountPage(
+          title: 'Profil'.tr,
+          actions: [
+            IconButton(
+              onPressed: settings,
+              icon: const Icon(Icons.settings_outlined),
+            ),
           ],
-        ),
-      );
-    });
-  }
+          child: content,
+        );
+  });
 
-  Widget _buildCompletion(UserMe? user) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final completion = _profileCompletion(user);
-    return Material(
-      color: theme.cardTheme.color ?? colors.surfaceContainer,
-      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-      child: InkWell(
-        onTap: () => Get.to(() => const EditProfileScreen()),
-        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Profil to‘liqligi'.tr,
-                      style: theme.textTheme.titleSmall,
-                    ),
-                  ),
-                  Text(
-                    '$completion%',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: colors.primary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () => Get.to(() => const EditProfileScreen()),
-                    child: Text(
-                      (completion >= 100 ? 'Tahrirlash' : 'To‘ldirish').tr,
-                    ),
-                  ),
-                ],
-              ),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(99),
-                child: LinearProgressIndicator(
-                  value: completion / 100,
-                  minHeight: 7,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  List<Widget> _contactAndPrivacyTiles(UserMe? user) {
+  List<Widget> _contactTiles(UserMe? user) {
     return [
       AppTile(
         grouped: true,
@@ -549,13 +669,6 @@ class MyProfileScreenState extends State<MyProfileScreen> {
         title: 'Email manzil'.tr,
         subtitle: _emailAddress(user),
         onTap: () => _editContactEmail(user),
-      ),
-      AppTile(
-        grouped: true,
-        icon: LucideIcons.lockKeyhole,
-        title: 'Xavfsizlik va Maxfiylik'.tr,
-        subtitle: 'Hisobingizni himoyalash'.tr,
-        onTap: () => Get.to(() => PrivacyScreen()),
       ),
     ];
   }
@@ -605,8 +718,9 @@ class MyProfileScreenState extends State<MyProfileScreen> {
                         ),
                         validator: (value) {
                           final email = value?.trim() ?? '';
-                          if (email.isEmpty)
+                          if (email.isEmpty) {
                             return 'Email manzilini kiriting'.tr;
+                          }
                           if (!GetUtils.isEmail(email)) {
                             return 'Email manzili noto‘g‘ri'.tr;
                           }

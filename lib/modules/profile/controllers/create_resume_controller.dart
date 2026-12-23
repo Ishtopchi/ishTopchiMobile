@@ -190,11 +190,11 @@ class CreateResumeController extends GetxController {
 
   // Validatsiya
   bool validateForm() {
-    if (titleController.value.isEmpty) {
+    if (titleController.value.trim().isEmpty) {
       ShowToast.show('Xatolik', 'Sarlavha kiritilishi shart', 3, 1);
       return false;
     }
-    if (contentController.value.isEmpty) {
+    if (contentController.value.trim().isEmpty) {
       ShowToast.show('Xatolik', 'Tavsif kiritilishi shart', 3, 1);
       return false;
     }
@@ -205,10 +205,10 @@ class CreateResumeController extends GetxController {
   Future<void> saveResume() async {
     if (!validateForm()) return;
 
-    if (!isEditing.value && apiController.funcController.resumes.length >= 5) {
+    if (!isEditing.value && apiController.funcController.resumes.length >= 3) {
       ShowToast.show(
         'Cheklov',
-        'Eng ko‘pi bilan 5 ta rezyume saqlashingiz mumkin',
+        'Eng ko‘pi bilan 3 ta rezyume saqlashingiz mumkin',
         3,
         1,
       );

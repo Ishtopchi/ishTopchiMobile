@@ -29,10 +29,23 @@ class SkeletonPostCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const AspectRatio(aspectRatio: 16 / 10, child: _Block()),
+        const AspectRatio(aspectRatio: 16 / 9, child: _Block()),
         Padding(
           padding: const EdgeInsets.all(12),
-          child: _buildLines(context, compact: true),
+          child: const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _Bar(widthFactor: .9, height: 15),
+              SizedBox(height: 10),
+              _Bar(widthFactor: .62, height: 11),
+              SizedBox(height: 6),
+              _Bar(widthFactor: .75, height: 11),
+              SizedBox(height: 12),
+              _Bar(widthFactor: 1, height: 24, radius: 9),
+              SizedBox(height: 10),
+              _Bar(widthFactor: .68, height: 10),
+            ],
+          ),
         ),
       ],
     );

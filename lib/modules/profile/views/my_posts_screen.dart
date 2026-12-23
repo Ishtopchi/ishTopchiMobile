@@ -1,14 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:ishtopchi/core/services/show_toast.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:pull_to_refresh_flutter3/pull_to_refresh_flutter3.dart';
-import '../../../common/widgets/app_ui.dart';
+import 'account_stats.dart';
+import 'account_ui.dart';
 import '../../../common/widgets/post_card.dart';
-import '../../../common/widgets/refresh_component.dart';
 import '../../../controllers/api_controller.dart';
 import '../../../controllers/funcController.dart';
-import '../../main/views/skeleton_post_card.dart';
 
 /// Foydalanuvchining oʻz eʼlonlari.
 class MyPostsScreen extends StatefulWidget {
@@ -19,240 +15,165 @@ class MyPostsScreen extends StatefulWidget {
 }
 
 class MyPostsScreenState extends State<MyPostsScreen> {
-  int _page = 1;
-  String _search = '';
-  String? _loadError;
-  final FuncController funcController = Get.put(FuncController());
-  final ApiController apiController = Get.find<ApiController>();
-  final RefreshController refreshController = RefreshController(
-    initialRefresh: false,
-  );
-  final ScrollController scrollController = ScrollController();
+  final funcController = Get.find<FuncController>();
+  final apiController = Get.find<ApiController>();
+  String filter = 'Barchasi', query = '';
+  bool loading = true, failed = false, grid = false;
 
   @override
   void initState() {
     super.initState();
-    funcController.hasMore.value = true;
-    funcController.mePosts.clear();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadMyPosts();
-    });
+    load();
   }
 
-  @override
-  void dispose() {
-    // Avval bu kontrollerlar hech qachon boʻshatilmasdi.
-    refreshController.dispose();
-    scrollController.dispose();
-    super.dispose();
-  }
-
-  // E‘lonlarni yuklash
-  Future<void> _loadMyPosts() async {
+  Future<void> load() async {
     try {
-      funcController.isLoading.value = true;
-      if (mounted) setState(() => _loadError = null);
-      await apiController.fetchMyPosts(
-        page: _page,
-        search: _search,
+      final items = await apiController.accountPosts();
+      if (!mounted) return;
+      funcController.mePosts.assignAll(
+        items.where((e) => e.postType != 'SERVICE'),
       );
-    } catch (e) {
-      debugPrint('Xatolik: $e');
-      if (mounted) setState(() => _loadError = 'E’lonlarni yuklab bo‘lmadi. Qayta urinib ko‘ring.');
-    } finally {
-      funcController.isLoading.value = false;
+      failed = false;
+    } catch (_) {
+      failed = true;
     }
-  }
-
-  // E‘lonlarni yangilash
-  void _onRefresh() async {
-    _page = 1;
-    funcController.hasMore.value = true;
-    funcController.mePosts.clear();
-    await _loadMyPosts();
-    refreshController.refreshCompleted();
-  }
-
-  // Qo‘shimcha e‘lonlarni yuklash
-  void _onLoading() async {
-    if (funcController.hasMore.value && !funcController.isLoading.value) {
-      _page++;
-      await _loadMyPosts();
-      refreshController.loadComplete();
-    } else {
-      refreshController.loadNoData();
-    }
+    if (mounted) setState(() => loading = false);
   }
 
   @override
-  Widget build(BuildContext context) {
-    return AppScreen(
-      title: 'Mening e’lonlarim'.tr,
-      child: Column(
-        children: [
-          // Qidiruv maydoni
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-            child: _buildSearchField(),
-          ),
-          // Joylashuv, soni va ko‘rinish tugmalari
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-            child: _buildToolbar(),
-          ),
-          // E‘lonlar ro‘yxati
-          Expanded(
-            child: RefreshComponent(
-              refreshController: refreshController,
-              scrollController: scrollController,
-              onRefresh: _onRefresh,
-              onLoading: _onLoading,
-              enablePullUp: funcController.hasMore.value,
-              // Slayverlar toʻgʻridan-toʻgʻri `SmartRefresher` ga beriladi
-              // (asosiy lentadagi bilan bir xil sabab): aks holda roʻyxat
-              // bir slayver ichida cheksiz balandlik olib, `shrinkWrap`
-              // bilan barcha kartalarni birdan qurardi.
-              child: CustomScrollView(
-                slivers: [
-                  Obx(() {
-                    final posts = funcController.mePosts;
-                    final isLoading = funcController.isLoading.value;
-
-                    if (isLoading && posts.isEmpty) {
-                      return _buildList(
-                        context,
-                        itemCount: 6,
-                        builder: (context, index) => const SkeletonPostCard(),
-                      );
-                    }
-
-                    if (posts.isEmpty) {
-                      if (_loadError != null) {
-                        return SliverToBoxAdapter(
-                          child: AppEmptyState(
-                            icon: LucideIcons.circleAlert,
-                            title: _loadError!,
-                            actionLabel: 'Qayta urinish',
-                            onAction: _loadMyPosts,
+  Widget build(BuildContext context) => AccountPage(
+    title: 'Mening e’lonlarim'.tr,
+    actions: [
+      IconButton(
+        tooltip: 'E’lon qo‘shish'.tr,
+        icon: const Icon(Icons.add),
+        onPressed: () {
+          Navigator.of(context).pop();
+          funcController.setBarIndex(2);
+        },
+      ),
+    ],
+    child: Obx(() {
+      final all = funcController.mePosts.toList();
+      if (loading) return const Center(child: CircularProgressIndicator());
+      if (failed) {
+        return Center(
+          child: TextButton(onPressed: load, child: Text('Qayta urinish'.tr)),
+        );
+      }
+      final posts =
+          all
+              .where(
+                (p) =>
+                    (filter == 'Barchasi' || accountStatus(p) == filter) &&
+                    [p.title, p.content]
+                        .whereType<String>()
+                        .join(' ')
+                        .toLowerCase()
+                        .contains(query),
+              )
+              .toList();
+      final active = all.where((p) => accountStatus(p) == 'Faol').length;
+      return RefreshIndicator(
+        onRefresh: load,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            onChanged:
+                                (value) => setState(
+                                  () => query = value.toLowerCase().trim(),
+                                ),
+                            decoration: InputDecoration(
+                              prefixIcon: const Icon(Icons.search),
+                              hintText: 'Qidiruv'.tr,
+                            ),
                           ),
-                        );
-                      }
-                      return SliverToBoxAdapter(
-                        child: AppEmptyState(
-                          icon: LucideIcons.fileX,
-                          title: 'Hozircha e’lonlaringiz yo‘q'.tr,
-                          message:
-                              'Yangi e’lon qo‘shish uchun quyidagi tugmani bosing'
-                                  .tr,
-                          actionLabel: 'E’lon qo‘shish'.tr,
-                          actionIcon: const Icon(LucideIcons.circlePlus),
-                          onAction: () {
-                            Navigator.of(context).pop();
-                            funcController.setBarIndex(2);
-                          },
                         ),
-                      );
-                    }
-
-                    return _buildList(
-                      context,
-                      itemCount: posts.length,
-                      builder: (context, index) {
-                        final post = posts[index];
-                        return AppReveal(
-                          delay: AppReveal.step(index),
-                          child: PostCard(post: post, mePost: true),
-                        );
-                      },
-                    );
-                  }),
-                ],
+                        IconButton(
+                          onPressed: () => setState(() => grid = !grid),
+                          icon: Icon(grid ? Icons.list : Icons.grid_view),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        for (final key in [
+                          'Barchasi',
+                          'Faol',
+                          'Tekshiruvda',
+                          'Yakunlangan',
+                          'Rad etilgan',
+                          if (all.any((p) => accountStatus(p) == 'Arxiv'))
+                            'Arxiv',
+                        ])
+                          ChoiceChip(
+                            showCheckmark: false,
+                            label: Text(
+                              '${key.tr} (${key == "Barchasi" ? all.length : all.where((p) => accountStatus(p) == key).length})',
+                            ),
+                            selected: key == filter,
+                            onSelected: (_) => setState(() => filter = key),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    AccountPanel([
+                      ListTile(
+                        leading: const Icon(
+                          Icons.campaign_outlined,
+                          color: accountBlue,
+                        ),
+                        title: Text(
+                          '${"Faol e’lonlar".tr} · $active / ${ApiController.maxActiveJobs}',
+                        ),
+                        subtitle: Text(
+                          'Bir vaqtda 3 ta faol ish e’loni bo‘lishi mumkin.'.tr,
+                        ),
+                      ),
+                    ]),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSearchField() {
-    final colors = Theme.of(context).colorScheme;
-
-    return TextField(
-      style: Theme.of(context).textTheme.bodyLarge,
-      decoration: InputDecoration(
-        hintText: 'Qidirish...'.tr,
-        prefixIcon: Icon(
-          LucideIcons.search,
-          size: 19,
-          color: colors.onSurface.withValues(alpha: 0.5),
-        ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 15),
-      ),
-      onChanged: (value) async {
-        _search = value;
-        _page = 1;
-        funcController.hasMore.value = true;
-        funcController.mePosts.clear();
-        await _loadMyPosts();
-        refreshController.refreshCompleted();
-      },
-    );
-  }
-
-  Widget _buildToolbar() {
-    final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurface.withValues(alpha: 0.6);
-
-    return Row(
-      children: [
-        Obx(
-          () => _Chip(
-            icon: LucideIcons.mapPin,
-            label:
-                funcController.userMe.value.data?.district?.name ??
-                'Viloyat'.tr,
-          ),
-        ),
-        Expanded(
-          child: Obx(
-            () => Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(LucideIcons.megaphone, size: 16, color: muted),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    '${funcController.totalMePosts} ${'ta e’lon'.tr}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
+            if (posts.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Center(
+                    child: Text(
+                      (all.isEmpty
+                              ? 'Hozircha e’lonlaringiz yo‘q'
+                              : 'Mos natija topilmadi')
+                          .tr,
                     ),
                   ),
                 ),
-              ],
-            ),
-          ),
+              )
+            else
+              _buildList(
+                context,
+                itemCount: posts.length,
+                builder:
+                    (context, index) =>
+                        PostCard(post: posts[index], mePost: true),
+              ),
+          ],
         ),
-        Obx(
-          () => _Chip(
-            icon:
-                !funcController.isGridView.value
-                    ? LucideIcons.grid2x2
-                    : LucideIcons.list,
-            onTap:
-                () =>
-                    funcController.isGridView.value =
-                        !funcController.isGridView.value,
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// Roʻyxat yoki katak — slayver koʻrinishida.
+      );
+    }),
+  );
   Widget _buildList(
     BuildContext context, {
     required int itemCount,
@@ -260,14 +181,11 @@ class MyPostsScreenState extends State<MyPostsScreen> {
   }) {
     // Yuklash paneli oʻchirilgan boʻlsa, oxirgi karta suzuvchi pastki
     // panel ostida qolmasligi uchun uning balandligicha boʻshliq.
-    final bottomInset =
-        funcController.hasMore.value
-            ? 0.0
-            : MediaQuery.paddingOf(context).bottom;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final padding = EdgeInsets.fromLTRB(8, 0, 8, 16 + bottomInset);
 
     final sliver =
-        funcController.isGridView.value
+        grid
             ? SliverGrid(
               gridDelegate: PostCard.gridDelegate(context, mePost: true),
               delegate: SliverChildBuilderDelegate(
@@ -283,58 +201,5 @@ class MyPostsScreenState extends State<MyPostsScreen> {
             );
 
     return SliverPadding(padding: padding, sliver: sliver);
-  }
-}
-
-/// Panel ustidagi kichik tugma.
-class _Chip extends StatelessWidget {
-  const _Chip({required this.icon, this.label, this.onTap});
-
-  final IconData icon;
-  final String? label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final muted = colors.onSurface.withValues(alpha: 0.65);
-    final radius = BorderRadius.circular(12);
-
-    return Material(
-      color: theme.cardTheme.color ?? colors.surfaceContainer,
-      borderRadius: radius,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: radius,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            border: Border.all(
-              color: colors.onSurface.withValues(alpha: 0.08),
-              width: 1,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 17, color: muted),
-              if (label != null) ...[
-                const SizedBox(width: 6),
-                Text(
-                  label!,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    color: muted,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }

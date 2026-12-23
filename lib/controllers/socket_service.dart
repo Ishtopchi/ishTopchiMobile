@@ -1,4 +1,4 @@
-import 'package:socket_io_client/socket_io_client.dart' as IO;
+import 'package:socket_io_client/socket_io_client.dart' as io;
 
 typedef Json = Map<String, dynamic>;
 
@@ -7,7 +7,8 @@ class SocketService {
   factory SocketService() => _i;
   SocketService._internal();
 
-  IO.Socket? _socket;
+  io.Socket? _socket;
+  final _rooms = <int>{};
 
   bool get isConnected => _socket?.connected == true;
 
@@ -20,12 +21,13 @@ class SocketService {
   final _onError = <void Function(String)>[];
 
   void connect({required String token}) {
-    if (isConnected) return;
+    if (_socket != null) return;
 
-    _socket = IO.io(
+    _socket = io.io(
       'wss://ishtopchi.uz',
-      IO.OptionBuilder()
+      io.OptionBuilder()
           .setPath('/api/socket.io') // <-- /socket.io
+          .enableForceNew()
           .setTransports(['websocket']) // mobil uchun barqaror
           .enableReconnection()
           .setReconnectionAttempts(9999)
@@ -38,8 +40,17 @@ class SocketService {
     _socket!.io.options?['timeout'] = 20000;
 
     // Lifecycle
-    _socket!.on('connect', (_) => _log('suuuuuuu: ${_socket!.id}'));
-    _socket!.on('disconnect', (reason) => _log('disconnected: $reason'));
+    _socket!.on('connect', (_) {
+      for (final id in _rooms) {
+        _socket!.emit('joinChat', id);
+      }
+      updatePresence(true);
+    });
+    _socket!.on('disconnect', (_) {
+      for (final cb in _onUserPresence) {
+        cb({'disconnected': true});
+      }
+    });
     _socket!.on('connect_error', (e) => _notifyError('connect_error: $e'));
     _socket!.on('error', (e) => _notifyError('error: $e'));
 
@@ -53,33 +64,43 @@ class SocketService {
 
     _socket!.on('messageStatus', (data) {
       final json = _asJson(data);
-      for (final cb in _onMessageStatus) cb(json);
+      for (final cb in _onMessageStatus) {
+        cb(json);
+      }
     });
 
     _socket!.on('userOnline', (data) {
       final json = _asJson(data);
-      for (final cb in _onUserOnline) cb(json);
+      for (final cb in _onUserOnline) {
+        cb(json);
+      }
     });
 
     _socket!.on('userOffline', (data) {
       final json = _asJson(data);
-      for (final cb in _onUserOffline) cb(json);
+      for (final cb in _onUserOffline) {
+        cb(json);
+      }
     });
 
     _socket!.on('userPresence', (data) {
       final json = _asJson(data);
-      for (final cb in _onUserPresence) cb(json);
+      for (final cb in _onUserPresence) {
+        cb(json);
+      }
     });
   }
 
   // Rooms
   void joinChat(int chatRoomId) {
+    _rooms.add(chatRoomId);
     if (!isConnected) return _notifyError('Socket ulanmagan');
     _socket!.emit('joinChat', chatRoomId);
     _log('emit joinChat: $chatRoomId');
   }
 
   void leaveChat(int chatRoomId) {
+    _rooms.remove(chatRoomId);
     if (!isConnected) return _notifyError('Socket ulanmagan');
     _socket!.emit('leaveChat', chatRoomId);
     _log('emit leaveChat: $chatRoomId');
@@ -96,8 +117,16 @@ class SocketService {
     }
     final payload = {'chatRoomId': chatRoomId, 'content': content};
     try {
-      await _socket!.timeout(10000).emitWithAckAsync('sendMessage', payload);
-      return true;
+      final result = await _socket!
+          .timeout(10000)
+          .emitWithAckAsync('sendMessage', payload);
+      if (result is Map && result['id'] is int) {
+        for (final cb in _onNewMessage.toList()) {
+          cb(_asJson(result));
+        }
+        return true;
+      }
+      return false;
     } catch (_) {
       _notifyError('Xabar yuborilmadi. Qayta urinib ko‘ring.');
       return false;
@@ -137,6 +166,7 @@ class SocketService {
       _socket?.dispose();
       _socket?.disconnect();
     } finally {
+      _rooms.clear();
       _socket = null;
       _log('socket closed');
     }
@@ -150,7 +180,9 @@ class SocketService {
   }
 
   void _notifyError(String msg) {
-    for (final cb in _onError) cb(msg);
+    for (final cb in _onError) {
+      cb(msg);
+    }
   }
 
   void _log(String msg) {

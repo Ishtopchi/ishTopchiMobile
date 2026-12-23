@@ -1,5 +1,6 @@
+import '../core/utils/home_search.dart';
 import 'dart:convert';
-import 'dart:developer';
+
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
@@ -24,6 +25,23 @@ import 'funcController.dart';
 
 class ApiController extends GetxController {
   String? lastPostError;
+
+  /// Independent public lookup, without changing feed filters or pagination.
+  Future<List<Data>> assistantLookup(String type, String query) async {
+    if (type == 'SERVICE' && !serviceApiEnabled) {
+      throw StateError('Service unavailable');
+    }
+    final page = await _areaPage([
+      {
+        'page': 1,
+        'limit': 8,
+        'post_type': type,
+        if (type == 'SERVICE') 'service_availability': 'AVAILABLE',
+        if (query.isNotEmpty) 'search': query,
+      },
+    ], type);
+    return page.items;
+  }
 
   Future<Map<String, dynamic>> fetchAiChat() async {
     final response = await _dio.get(
@@ -173,6 +191,19 @@ class ApiController extends GetxController {
     }
   }
 
+  /// The district endpoint includes each district's parent region.
+  Future<List<Map<String, dynamic>>> assistantDistricts() async {
+    try {
+      final response = await _dio.get(
+        '$_baseUrl/districts',
+        queryParameters: {'page': 1, 'limit': 1000},
+      );
+      return _extractListItems(response.data);
+    } catch (_) {
+      return [];
+    }
+  }
+
   // Tumanlarni olish (region_id bo‘yicha)
   Future<List<Map<String, dynamic>>> fetchDistricts(int regionId) async {
     try {
@@ -282,6 +313,7 @@ class ApiController extends GetxController {
       if (response.statusCode == 200 || response.statusCode == 201) {
         final accessToken = response.data['data']['token']['access_token'];
         await funcController.saveToken(accessToken);
+        funcController.checkAndHandleDevice();
         getMe();
         debugPrint('Access token saqlandi.');
         Get.offNamed(AppRoutes.main);
@@ -330,6 +362,7 @@ class ApiController extends GetxController {
   }
 
   Future<void> getMe() async {
+    final session = funcController.globalToken.value;
     try {
       final response = await _dio.get(
         '$_baseUrl/user/me',
@@ -342,7 +375,7 @@ class ApiController extends GetxController {
       );
       if (response.statusCode == 200 || response.statusCode == 201) {
         final data = response.data;
-        //debugPrint('User ME: $data');
+        if (session != funcController.globalToken.value) return;
         funcController.setUserMe(UserMe.fromJson(data));
         // Load the feed after the profile so its district can be used as
         // the default location filter.
@@ -847,38 +880,92 @@ class ApiController extends GetxController {
     return query;
   }
 
+  Future<({List<Data> items, int total, bool more})> _areaPage(
+    List<Map<String, dynamic>> queries,
+    String? type,
+  ) async {
+    final pages = await Future.wait(
+      queries.map((query) async {
+        final response = await _dio.get(
+          '${type == 'SERVICE' ? _serviceBaseUrl : _baseUrl}/posts',
+          queryParameters: query,
+          options: Options(
+            headers: {
+              'accept': '*/*',
+              'Authorization': 'Bearer ${funcController.globalToken.value}',
+            },
+          ),
+        );
+        final items =
+            (response.data['data'] as List)
+                .map(
+                  (item) =>
+                      Data.fromJson(Map<String, dynamic>.from(item as Map)),
+                )
+                .toList();
+        final total = int.tryParse('${response.data['meta']?['total']}');
+        return (
+          items: items,
+          total: total ?? items.length,
+          more:
+              total == null
+                  ? items.length == query['limit']
+                  : query['page'] * query['limit'] < total,
+        );
+      }),
+    );
+    final items = pages.expand((p) => p.items).toList();
+    if (pages.length > 1 &&
+        queries.first['service_sort'] != 'rating' &&
+        queries.first['service_sort'] != 'completed') {
+      items.sort((a, b) => (b.createdAt ?? '').compareTo(a.createdAt ?? ''));
+    }
+    return (
+      items: items,
+      total: pages.fold<int>(0, (n, p) => n + p.total),
+      more: pages.any((p) => p.more),
+    );
+  }
+
+  List<Map<String, dynamic>> _areas(Map<String, dynamic> params) => areaQueries(
+    params,
+    funcController.extraAreas,
+    funcController.selectedRegion.value,
+    funcController.selectedDistrict.value,
+  );
+
   /// Xarita lentadagi ayni filtrlar bilan e'lonlarni alohida yuklaydi.
   /// Lentani va uning sahifalash holatini o'zgartirmaydi.
-  Future<List<Data>> fetchMapPosts({String? search, String? postType}) async {
+  Future<List<Data>> fetchMapPosts({
+    String? search,
+    String? postType,
+    bool changeType = false,
+    String? jobType,
+  }) async {
     if (postType == 'SERVICE' && !serviceApiEnabled) return [];
     const pageSize = 100;
     const maxPages = 5;
     final posts = <Data>[];
     for (var page = 1; page <= maxPages; page++) {
-      final response = await _dio.get(
-        '${postType == 'SERVICE' ? _serviceBaseUrl : _baseUrl}/posts',
-        queryParameters: _postQueryParameters(
-          page: page,
-          limit: pageSize,
-          search: search,
-          postType: postType,
+      final result = await _areaPage(
+        _areas(
+          _postQueryParameters(
+              page: page,
+              limit: pageSize,
+              search: search,
+              postType: postType,
+            )
+            ..removeWhere(
+              (key, _) =>
+                  changeType &&
+                  {'job_type', 'employment_type', 'category_id'}.contains(key),
+            )
+            ..addAll({if (jobType != null) 'job_type': jobType}),
         ),
-        options: Options(
-          headers: {
-            'accept': '*/*',
-            'Authorization': 'Bearer ${funcController.globalToken.value}',
-          },
-        ),
+        postType,
       );
-      final body = response.data;
-      final items = body is Map ? body['data'] : null;
-      if (items is! List) throw const FormatException('E’lonlar topilmadi');
-      posts.addAll(
-        items.map(
-          (item) => Data.fromJson(Map<String, dynamic>.from(item as Map)),
-        ),
-      );
-      if (items.length < pageSize) break;
+      posts.addAll(result.items);
+      if (!result.more) break;
     }
     return posts;
   }
@@ -913,37 +1000,15 @@ class ApiController extends GetxController {
         search: search,
         postType: postType,
       );
-      final response = await _dio.get(
-        '${postType == 'SERVICE' ? _serviceBaseUrl : _baseUrl}/posts',
-        queryParameters: queryParameters,
-        options: Options(
-          headers: {
-            'accept': '*/*',
-            'Authorization': 'Bearer ${funcController.globalToken.value}',
-          },
-        ),
-      );
+      final result = await _areaPage(_areas(queryParameters), postType);
       if (requestRevision != _postRequestRevision) return;
-      //debugPrint('API javobi posts (page $page): ${response.data}');
-      //debugPrint('Status code: ${response.statusCode}');
-      if (response.statusCode == 200) {
-        final List<dynamic> data = response.data['data'];
-        final meta = Meta.fromJson(response.data['meta']);
-        funcController.totalPosts.value = meta.total ?? 0;
-        if (data.isEmpty) {
-          debugPrint('Ma’lumotlar tugadi');
-          funcController.hasMore.value = false;
-          return;
-        }
-        final newPosts = data.map((json) => Data.fromJson(json)).toList();
-        if (page == 1) {
-          funcController.posts.value = newPosts;
-        } else {
-          funcController.posts.addAll(newPosts);
-        }
-      } else {
-        throw Exception('Postlarni olishda xatolik: ${response.statusCode}');
-      }
+      funcController.totalPosts.value = result.total;
+      funcController.hasMore.value = result.more;
+      if (page == 1) funcController.posts.clear();
+      final seen = funcController.posts.map((p) => p.id).toSet();
+      funcController.posts.addAll(
+        result.items.where((p) => p.id == null || seen.add(p.id)),
+      );
     } catch (e) {
       if (requestRevision == _postRequestRevision) {
         debugPrint('fetchPosts xatolik (page $page): $e');
@@ -980,6 +1045,7 @@ class ApiController extends GetxController {
   }
 
   Future<void> fetchUserStats() async {
+    final session = funcController.globalToken.value;
     try {
       funcController.isLoading.value = true;
       final response = await _dio.get(
@@ -994,6 +1060,7 @@ class ApiController extends GetxController {
       if (response.statusCode == 200 && response.data['data'] != null) {
         final data = response.data;
         //debugPrint('User stats: $data');
+        if (session != funcController.globalToken.value) return;
         funcController.meStats.value = MeStats.fromJson(data);
       } else {
         ShowToast.show(
@@ -1009,6 +1076,35 @@ class ApiController extends GetxController {
     } finally {
       funcController.isLoading.value = false;
     }
+  }
+
+  /// Complete snapshot for account counters, independent of feed pagination.
+  Future<List<MeData>> accountPosts() async {
+    final token = funcController.globalToken.value;
+    final items = <int, MeData>{};
+    var page = 1;
+    while (true) {
+      if (token.isEmpty || token != funcController.globalToken.value) {
+        throw StateError('Session changed');
+      }
+      final response = await _dio.get(
+        '$_baseUrl/posts/mine',
+        queryParameters: {'page': page, 'limit': 30},
+        options: Options(headers: _serviceAuthHeaders),
+      );
+      if (token != funcController.globalToken.value) {
+        throw StateError('Session changed');
+      }
+      final data = response.data['data'] as List;
+      final meta = MeMeta.fromJson(response.data['meta']);
+      for (final json in data) {
+        final item = MeData.fromJson(json);
+        items[item.id!] = item;
+      }
+      if (data.isEmpty || page >= (meta.totalPages ?? 1)) break;
+      page++;
+    }
+    return items.values.toList();
   }
 
   Future<void> fetchMyPosts({
@@ -1062,8 +1158,23 @@ class ApiController extends GetxController {
     }
   }
 
+  static const maxActiveJobs = 3;
+  static int activeJobCount(Iterable<MeData> items) =>
+      items
+          .where(
+            (post) =>
+                post.postType != 'SERVICE' &&
+                post.status == 'APPROVED' &&
+                post.isOpen == true,
+          )
+          .length;
+
   Future<bool> updateMyPost(int postId, Map<String, dynamic> changes) async {
     try {
+      if (changes['is_open'] == true &&
+          activeJobCount(await accountPosts()) >= maxActiveJobs) {
+        return false;
+      }
       final response = await _dio.patch(
         '$_baseUrl/posts/$postId',
         data: changes,
@@ -1173,6 +1284,13 @@ class ApiController extends GetxController {
   }) async {
     lastPostError = null;
     try {
+      if (!useServiceApi &&
+          postData['post_type'] != 'SERVICE' &&
+          activeJobCount(await accountPosts()) >= maxActiveJobs) {
+        lastPostError = 'Bir vaqtda 3 ta faol ish e’loni bo‘lishi mumkin.';
+        ShowToast.show('E’lonlar limiti', lastPostError!, 3, 1);
+        return false;
+      }
       final response = await _dio.post(
         '${useServiceApi ? _serviceBaseUrl : _baseUrl}/posts',
         data: json.encode(postData),
@@ -1442,44 +1560,47 @@ class ApiController extends GetxController {
     );
   }
 
-  // Wishlistni olish
+  final wishlistLoading = false.obs;
+  final wishlistFailed = false.obs;
+  int _wishlistRequest = 0;
+
   Future<void> fetchWishlist() async {
+    final token = funcController.globalToken.value;
+    if (token.isEmpty) return;
+    final request = ++_wishlistRequest;
+    bool current() =>
+        request == _wishlistRequest &&
+        token == funcController.globalToken.value;
+    wishlistLoading.value = true;
+    wishlistFailed.value = false;
     try {
-      funcController.isLoading.value = true;
       final response = await _dio.get(
         '$_baseUrl/wishlist',
         options: Options(
-          headers: {
-            'accept': '*/*',
-            'Authorization': 'Bearer ${funcController.globalToken.value}',
-          },
+          headers: _serviceAuthHeaders,
+          validateStatus: (status) => status == 200 || status == 404,
         ),
       );
-      log(response.statusCode.toString());
-      debugPrint('Wishlist so‘rovi bajarildi: ${response.statusCode}');
-      if (response.statusCode == 200) {
-        final List<dynamic> data = response.data['data'];
-        debugPrint('Wishlist data length: ${data.length}');
-        funcController.wishList.value =
-            data
-                .where((json) => json != null)
-                .map((json) => WishList.fromJson(json as Map<String, dynamic>))
-                .toList();
-        debugPrint('WishList uzunligi: ${funcController.wishList.length}');
-        debugPrint(
-          'WishList items: ${funcController.wishList.map((e) => e.title).toList()}',
-        );
-      } else if (response.statusCode == 404) {
-        funcController.clearWishList();
-        debugPrint('Wishlist bo‘sh');
-      } else {
-        debugPrint('Wishlistni olishda xatolik: ${response.statusCode}');
+      if (!current()) return;
+      final body = response.data;
+      if (response.statusCode == 404) {
+        if (body is Map && body['message'] == 'No posts found in wishlist') {
+          funcController.clearWishList();
+        } else {
+          wishlistFailed.value = true;
+        }
+        return;
       }
-    } catch (e) {
-      funcController.clearWishList();
-      //debugPrint('fetchWishlist xatolik: $e');
+      final items =
+          (body['data'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(WishList.fromJson)
+              .toList();
+      funcController.wishList.assignAll(items);
+    } catch (_) {
+      if (current()) wishlistFailed.value = true;
     } finally {
-      funcController.isLoading.value = false;
+      if (request == _wishlistRequest) wishlistLoading.value = false;
     }
   }
 
@@ -1738,29 +1859,23 @@ class ApiController extends GetxController {
     }
   }
 
-  Future<void> removeFromWishlist(int wishlistId) async {
-    debugPrint('wishlistId: $wishlistId');
+  Future<bool> removeFromWishlist(int wishlistId) async {
+    final token = funcController.globalToken.value;
+    if (token.isEmpty) return false;
     try {
       final response = await _dio.delete(
         '$_baseUrl/wishlist/$wishlistId',
-        options: Options(
-          headers: {
-            'accept': '*/*',
-            'Authorization': 'Bearer ${funcController.globalToken.value}',
-          },
-        ),
+        options: Options(headers: _serviceAuthHeaders),
       );
-      if (response.statusCode == 200 ||
-          response.statusCode == 204 ||
-          response.statusCode == 201) {
-        fetchWishlist(); // Wishlistni yangilash
-      } else {
-        throw Exception(
-          'Wishlistdan o‘chirishda xatolik: ${response.statusCode}',
-        );
+      if (token != funcController.globalToken.value ||
+          !const [200, 201, 204].contains(response.statusCode)) {
+        return false;
       }
-    } catch (e) {
-      debugPrint('removeFromWishlist xatolik: $e');
+      funcController.wishList.removeWhere((item) => item.id == wishlistId);
+      if (wishlistLoading.value) await fetchWishlist();
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -1769,8 +1884,12 @@ class ApiController extends GetxController {
     try {
       funcController.isLoading.value = true;
       final userId = funcController.userMe.value.data?.id;
-      final query = <String, dynamic>{'page': page, 'limit': limit};
-      if (userId != null) query['user_id'] = userId;
+      if (userId == null) throw StateError('Profil yuklanmagan');
+      final query = <String, dynamic>{
+        'page': page,
+        'limit': limit,
+        'user_id': userId,
+      };
       final response = await _dio.get(
         '$_baseUrl/resumes',
         queryParameters: query,
@@ -1787,6 +1906,7 @@ class ApiController extends GetxController {
 
       if (response.statusCode == 200) {
         final jsonData = response.data;
+        if (funcController.userMe.value.data?.id != userId) return;
         final resumes = Resumes.fromJson(jsonData);
         funcController.resumes.value = resumes.data ?? [];
         funcController.totalResumes.value = resumes.meta?.total ?? 0;
@@ -1809,6 +1929,7 @@ class ApiController extends GetxController {
   }
 
   // Resume yaratish
+  bool _creatingResume = false;
   Future<bool> createResume({
     required String title,
     required String content,
@@ -1817,6 +1938,8 @@ class ApiController extends GetxController {
     bool isPublic = false,
     File? file,
   }) async {
+    if (_creatingResume) return false;
+    _creatingResume = true;
     try {
       funcController.isLoading.value = true;
       final token = funcController.getToken()?.trim() ?? '';
@@ -1824,6 +1947,26 @@ class ApiController extends GetxController {
         ShowToast.show(
           'Kirish talab qilinadi',
           'Rezyumeni saqlash uchun qayta kiring.',
+          3,
+          1,
+        );
+        return false;
+      }
+      final userId = funcController.userMe.value.data?.id;
+      if (userId == null) {
+        ShowToast.show('Rezyume', 'Profilni yangilab qayta urining.', 3, 1);
+        return false;
+      }
+      final check = await _dio.get(
+        '$_baseUrl/resumes',
+        queryParameters: {'page': 1, 'limit': 1, 'user_id': userId},
+        options: Options(headers: _serviceAuthHeaders),
+      );
+      final count = check.data['meta']['total'] as int;
+      if (count >= 3 || token != funcController.globalToken.value) {
+        ShowToast.show(
+          'Rezyume',
+          'Eng ko‘pi bilan 3 ta rezyume saqlashingiz mumkin',
           3,
           1,
         );
@@ -1903,6 +2046,7 @@ class ApiController extends GetxController {
       debugPrint('createResume xatolik: $e');
       return false;
     } finally {
+      _creatingResume = false;
       funcController.isLoading.value = false;
     }
   }
@@ -2037,37 +2181,89 @@ class ApiController extends GetxController {
 
   // Qurilmalarni olish ====================================================================================
 
-  Future<void> fetchDevices() async {
-    print('fetchDevices');
-    if (funcController.globalToken.value != '') {
-      try {
-        final response = await _dio.get(
-          '$_baseUrl/devices',
-          options: Options(
-            headers: {
-              'accept': '*/*',
-              'Authorization': 'Bearer ${funcController.globalToken.value}',
-            },
-          ),
-        );
-        debugPrint('Qurilmalar so‘rovi bajarildi: ${response.statusCode}');
-        if (response.statusCode == 200 || response.statusCode == 201) {
-          funcController.devicesModel.value = DevicesModel.fromJson(
-            response.data,
-          );
-          funcController.fetchDeviceInfo();
-        } else {
-          debugPrint('Qurilmalarni yuklashda xato yuz berdi');
-        }
-      } catch (e) {
-        debugPrint('fetchDevices xatolik: $e');
+  Future<bool>? _deviceRequest;
+  String? _readingSession;
+  Future<bool> fetchDevices() async {
+    final session = funcController.getToken();
+    if (session == null || session.isEmpty) return false;
+    if (_readingSession == session && _deviceRequest != null)
+      return _deviceRequest!;
+    _readingSession = session;
+    final request = _readDevices(session);
+    _deviceRequest = request;
+    try {
+      return await request;
+    } finally {
+      if (identical(request, _deviceRequest)) {
+        _deviceRequest = null;
+        _readingSession = null;
       }
+    }
+  }
+
+  Future<bool> _readDevices(String session) async {
+    try {
+      final response = await _dio.get(
+        '$_baseUrl/devices',
+        options: Options(headers: {'Authorization': 'Bearer $session'}),
+      );
+      if (session != funcController.globalToken.value) return false;
+      final body = response.data;
+      final parsed = DevicesModel.fromJson(
+        body is List ? {'data': body} : body,
+      );
+      if (parsed.data == null) return false;
+      funcController.devicesModel.value = parsed;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> syncDevice(DevicesData? existing, String session) async {
+    if (session.isEmpty || funcController.globalToken.value != session) return;
+    final options = Options(headers: {'Authorization': 'Bearer $session'});
+    final token = funcController.fcmToken.value;
+    final attributes = {
+      'deviceName': funcController.deviceName.value,
+      'deviceModel': funcController.deviceModel.value,
+      'isActive': true,
+      if (token.isNotEmpty || existing == null) 'fcmToken': token,
+    };
+    if (existing == null) {
+      await _dio.post(
+        '$_baseUrl/devices',
+        data: {
+          ...attributes,
+          'deviceId': funcController.deviceId.value,
+          'platform': funcController.platform.value,
+        },
+        options: options,
+      );
+    } else {
+      final id = existing.id;
+      if (id == null) return;
+      if (existing.isActive != true ||
+          (token.isNotEmpty && existing.fcmToken != token)) {
+        await _dio.patch(
+          '$_baseUrl/devices/$id',
+          data: attributes,
+          options: options,
+        );
+      }
+      if (funcController.globalToken.value != session) return;
+      await _dio.post('$_baseUrl/devices/$id/login', options: options);
+    }
+    if (funcController.globalToken.value == session) {
+      await _deviceRequest;
+      if (funcController.globalToken.value == session) await fetchDevices();
     }
   }
 
   Future<void> deleteDevice(int id) async {
     try {
-      funcController.isLoading.value = true;
+      final session = funcController.getToken();
+      if (session == null || session.isEmpty) return;
       final response = await _dio.delete(
         '$_baseUrl/devices/$id',
         options: Options(
@@ -2077,14 +2273,16 @@ class ApiController extends GetxController {
           },
         ),
       );
-      if (response.statusCode == 200 || response.statusCode == 201) {
+      if (session != funcController.globalToken.value) return;
+      if ((response.statusCode ?? 0) ~/ 100 == 2) {
         ShowToast.show(
           'Muvaffaqiyatli',
           'Qurilma muvaffaqiyatli o‘chirildi',
           3,
           1,
         );
-        await fetchDevices(); // Ro'yxatni yangilash
+        await _deviceRequest;
+        if (session == funcController.globalToken.value) await fetchDevices();
       } else {
         ShowToast.show(
           'Xatolik',
@@ -2093,59 +2291,8 @@ class ApiController extends GetxController {
           1,
         );
       }
-    } catch (e) {
-      ShowToast.show('Xatolik', 'Qurilma o‘chirishda xato: $e', 3, 1);
-      debugPrint('deleteDevice xatolik: $e');
-    } finally {
-      funcController.isLoading.value = false;
-    }
-  }
-
-  Future<void> loginDevice(id) async {
-    try {
-      funcController.isLoading.value = true;
-      await _dio.post(
-        '$_baseUrl/devices/$id/login',
-        options: Options(
-          headers: {
-            'accept': '*/*',
-            'Authorization': 'Bearer ${funcController.globalToken.value}',
-          },
-        ),
-      );
-    } catch (e) {
-      debugPrint('loginDevice xatolik1: $e');
-    } finally {
-      funcController.isLoading.value = false;
-    }
-  }
-
-  Future<void> createDevice() async {
-    try {
-      funcController.isLoading.value = true;
-      final response = await _dio.post(
-        '$_baseUrl/devices',
-        data: {
-          'deviceId': funcController.deviceId.value,
-          'fcmToken': funcController.fcmToken.value,
-          'deviceName': funcController.deviceName.value,
-          'deviceModel': funcController.deviceModel.value,
-          'platform': funcController.platform.value,
-          'isActive': true,
-        },
-        options: Options(
-          headers: {
-            'accept': '*/*',
-            'Authorization': 'Bearer ${funcController.globalToken.value}',
-          },
-        ),
-      );
-      log(response.statusCode.toString());
-      if (response.statusCode == 200) {
-        await fetchDevices(); // Ro'yxatni yangilash
-      }
-    } catch (e) {
-      debugPrint('loginDevice xatolik2: $e');
+    } catch (_) {
+      ShowToast.show('Xatolik', 'Qurilmani o‘chirib bo‘lmadi', 3, 1);
     }
   }
 
@@ -2248,6 +2395,8 @@ class ApiController extends GetxController {
     int limit = 10,
   }) async {
     try {
+      final session = funcController.getToken();
+      if (session == null || session.isEmpty) return null;
       final response = await _dio.get(
         '$_baseUrl/user-notifications?page=$page&limit=$limit',
         options: Options(
@@ -2259,6 +2408,7 @@ class ApiController extends GetxController {
       );
       debugPrint('Bildirishnomalar so‘rovi bajarildi: ${response.statusCode}');
       if (response.statusCode == 200) {
+        if (session != funcController.globalToken.value) return null;
         return NotificationResponse.fromJson(response.data);
       } else {
         debugPrint('Notifications olishda xatolik: ${response.statusCode}');

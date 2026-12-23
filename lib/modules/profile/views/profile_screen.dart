@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import '../../../common/widgets/social_links.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../common/widgets/app_ui.dart';
@@ -193,29 +193,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ]),
               const SizedBox(height: 16),
               AppSectionLabel(text: 'Ijtimoiy tarmoqlar'.tr),
-              Row(
-                children: [
-                  Expanded(
-                    child: _socialCard(
-                      context,
-                      LucideIcons.send,
-                      'Telegram'.tr,
-                      'Bizning kanalimiz'.tr,
-                      'https://t.me/ishtopchi',
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _socialCard(
-                      context,
-                      FontAwesomeIcons.instagram.data,
-                      'Instagram'.tr,
-                      'Bizni kuzating'.tr,
-                      'https://instagram.com/ishtopchi',
-                    ),
-                  ),
-                ],
-              ),
+              const SocialLinks(open: ProfileController.launchExternalUrl),
               if (loggedIn) ...[
                 const SizedBox(height: 18),
                 AppButton(
@@ -560,54 +538,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
               size: 21,
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _socialCard(
-    BuildContext context,
-    IconData icon,
-    String title,
-    String subtitle,
-    String url,
-  ) {
-    final theme = Theme.of(context);
-    return Material(
-      color: theme.cardTheme.color ?? theme.colorScheme.surfaceContainer,
-      borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-      child: InkWell(
-        onTap: () => controller.launchExternalUrl(url),
-        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Icon(icon, size: 25, color: theme.colorScheme.primary),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall,
-                    ),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 10.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

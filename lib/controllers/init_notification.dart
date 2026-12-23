@@ -45,6 +45,12 @@ class InitNotification {
         );
       });
       FirebaseMessaging.onMessageOpenedApp.listen(_openMessage);
+      messaging.onTokenRefresh.listen((token) {
+        final func = Get.find<FuncController>();
+        if (token.isEmpty || token == func.fcmToken.value) return;
+        func.fcmToken.value = token;
+        func.checkAndHandleDevice();
+      }, onError: (Object _) => debugPrint('FCM token yangilanmadi.'));
       _isInitialized = true;
       // Android 13+ ruxsati yoki token xatosi xabar oqimini to'xtatmasin.
       try {

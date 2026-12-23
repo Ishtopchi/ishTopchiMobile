@@ -1,427 +1,611 @@
+import '../../ai/quick_assist.dart';
+import '../../ai/voice_input.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:ishtopchi/controllers/api_controller.dart';
 import 'package:ishtopchi/controllers/funcController.dart';
 import 'package:ishtopchi/core/models/wish_list.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
-import '../../../common/widgets/app_ui.dart';
 import '../../../common/widgets/not_logged.dart';
 import '../../../common/widgets/post_card.dart';
+import '../../../config/theme/app_colors.dart';
+import '../../main/views/post_detail_screen.dart';
 
-/// Foydalanuvchi saqlab qoʻygan eʼlonlar.
+part 'saved_card.dart';
+
+const _navy = AppColors.primaryNavy;
+const _jobs = {
+  'ALL': 'Barchasi',
+  'DAILY': 'Kunlik',
+  'REMOTE': 'Masofaviy',
+  'PART_TIME': 'Yarim stavka',
+};
+const _services = {
+  'ALL': 'Barchasi',
+  'AVAILABLE': 'Bo‘shman',
+  'BUSY': 'Bandman',
+  'INACTIVE': 'Faol emas',
+};
+
+String? _status(WishList item) {
+  final states = {item.serviceAvailability, item.serviceProvider?.availability};
+  final until = DateTime.tryParse(item.serviceAvailableUntil ?? '');
+  if (until != null && !until.isAfter(DateTime.now())) return 'INACTIVE';
+  if (item.isOpen == false ||
+      (item.status != null && item.status != 'APPROVED') ||
+      states.contains('INACTIVE')) {
+    return 'INACTIVE';
+  }
+  if (states.contains('BUSY')) return 'BUSY';
+  return states.contains('AVAILABLE') ? 'AVAILABLE' : null;
+}
+
+String _normalize(String input) =>
+    input.toLowerCase().replaceAll(RegExp("[‘’ʻʼ'`]"), '').trim();
+
 class FavoritesScreen extends StatefulWidget {
   const FavoritesScreen({super.key, this.embedded = false});
-
-  /// MainScreen ichidagi tab sifatida ishlatilganda ikkinchi AppBar yasamaydi.
   final bool embedded;
-
   @override
   State<FavoritesScreen> createState() => _FavoritesScreenState();
 }
 
 class _FavoritesScreenState extends State<FavoritesScreen> {
-  String _query = '';
-  String _workFilter = 'ALL';
-  bool _searchOpen = false;
-  bool _newestFirst = true;
-
-  static const _workFilters = <(String, String)>[
-    ('ALL', 'Barchasi'), ('DAILY', 'Kunlik'), ('REMOTE', 'Masofaviy'), ('PART_TIME', 'Yarim stavka'),
-  ];
-  static const _serviceFilters = <(String, String)>[
-    ('ALL', 'Barchasi'), ('AVAILABLE', 'Bo‘shman'), ('BUSY', 'Bandman'), ('INACTIVE', 'Faol emas'),
-  ];
-
+  final funcs = Get.find<FuncController>();
+  final api = Get.find<ApiController>();
+  final search = TextEditingController();
+  final removing = <int>{};
+  final summaries = <int, Future<Map<String, dynamic>>>{};
+  late bool grid = funcs.storage.read('favorites_grid') == true;
+  late bool newest = funcs.storage.read('favorites_newest') != false;
+  bool service = false, searching = false;
+  String filter = 'ALL';
+  WishList? similar;
+  Map<String, String> get choices => service ? _services : _jobs;
   @override
   void initState() {
     super.initState();
+    funcs.getToken();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final api = Get.find<ApiController>();
-      final funcs = Get.find<FuncController>();
-      if ((funcs.getToken() ?? '').isNotEmpty) api.fetchWishlist();
+      if (mounted && funcs.globalToken.isNotEmpty) api.fetchWishlist();
     });
   }
 
-  bool _matches(WishList post) {
-    final query = _query.trim().toLowerCase();
-    final textMatches =
-        query.isEmpty ||
-        '${post.title ?? ''} ${post.content ?? ''} ${post.category?.title ?? ''} '
-                '${post.district?.name ?? ''}'
-            .toLowerCase()
-            .contains(query);
-    final typeMatches = _category == 1
-        ? post.serviceProvider?.availability == _workFilter || _workFilter == 'ALL'
-        : switch (_workFilter) {
-            'DAILY' => post.jobType == 'DAILY',
-            'REMOTE' => post.jobType == 'REMOTE',
-            'PART_TIME' => post.employmentType == 'PART_TIME',
-            _ => true,
-          };
-    return textMatches && typeMatches;
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  void matchSimilar(WishList item) => setState(() {
+    reset();
+    similar = item;
+  });
+  void reset() {
+    search.clear();
+    filter = 'ALL';
+    similar = null;
+    searching = false;
+  }
+
+  bool matches(WishList item, List<String> words) {
+    if (filter != 'ALL' &&
+        (service
+                ? _status(item)
+                : filter == 'PART_TIME'
+                ? item.employmentType
+                : item.jobType) !=
+            filter) {
+      return false;
+    }
+    final ref = similar;
+    if (ref != null && (item.id == ref.id || relevance(item) == 0)) {
+      return false;
+    }
+    final text = _normalize(
+      [
+        item.title,
+        item.content,
+        item.category?.title,
+        item.district?.name,
+        item.district?.region?.name,
+        item.user?.firstName,
+        item.user?.lastName,
+      ].whereType<String>().join(' '),
+    );
+    return words.every(text.contains);
+  }
+
+  int relevance(WishList item) {
+    final ref = similar;
+    if (ref == null) return 0;
+    return (ref.category?.id != null && ref.category?.id == item.category?.id
+            ? 2
+            : 0) +
+        (ref.district?.id != null && ref.district?.id == item.district?.id
+            ? 1
+            : 0);
+  }
+
+  int compare(WishList a, WishList b) {
+    final rank = relevance(b).compareTo(relevance(a));
+    if (rank != 0) return rank;
+    int date(WishList x) =>
+        DateTime.tryParse(x.createdAt ?? '')?.millisecondsSinceEpoch ?? 0;
+    final order = date(a).compareTo(date(b));
+    return newest ? -order : order;
+  }
+
+  Future<void> remove(int id) async {
+    if (!removing.add(id)) return;
+    setState(() {});
+    final ok = await api.removeFromWishlist(id);
+    if (!mounted) return;
+    setState(() => removing.remove(id));
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Saqlanganlardan olib tashlab bo‘lmadi'.tr)),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final funcs = Get.find<FuncController>();
-    if ((funcs.getToken() ?? '').isEmpty) {
-      return widget.embedded
-          ? const Scaffold(body: SafeArea(child: NotLogged()))
-          : AppScreen(title: 'Saqlanganlar'.tr, child: const NotLogged());
-    }
-
-    final content = Obx(() {
-      final allPosts = funcs.wishList.toList();
-      final workPosts = allPosts.where((post) => post.postType != 'SERVICE').toList();
-      final servicePosts = allPosts.where((post) => post.postType == 'SERVICE').toList();
-      final selectedPosts = _category == 1 ? servicePosts : workPosts;
-      final posts = selectedPosts.where(_matches).toList();
-      posts.sort((a, b) {
-        final aDate = DateTime.tryParse(a.createdAt ?? '') ?? DateTime(1970);
-        final bDate = DateTime.tryParse(b.createdAt ?? '') ?? DateTime(1970);
-        return _newestFirst ? bDate.compareTo(aDate) : aDate.compareTo(bDate);
-      });
-      final noFilter = _workFilter == 'ALL' && _query.trim().isEmpty;
-
-      if (funcs.isLoading.value && allPosts.isEmpty) {
-        return const Center(child: CircularProgressIndicator());
-      }
-
-      return Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: _buildSearchAndControls(context, allPosts.length),
-          ),
-          _buildCategoryTabs(context, workPosts.length, servicePosts.length),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: _buildFilterChips(context),
-          ),
-          Expanded(
-            child:
-                posts.isEmpty
-                    ? AppEmptyState(
-                      icon: LucideIcons.heart,
-                      title:
-                          noFilter
-                              ? 'Saqlangan postlar yo‘q'.tr
-                              : 'Mos e’lon topilmadi'.tr,
-                      message:
-                          noFilter
-                              ? 'Saqlangan postlar yo‘q tavsifi'.tr
-                              : 'Qidiruv yoki filtrni o‘zgartirib ko‘ring'.tr,
-                      actionLabel:
-                          noFilter ? 'Asosiy sahifaga o‘tish'.tr : null,
-                      actionIcon:
-                          noFilter ? const Icon(LucideIcons.arrowLeft) : null,
-                      onAction: noFilter ? () => funcs.setBarIndex(0) : null,
-                    )
-                    : funcs.isGridView.value
-                    ? GridView.builder(
-                      padding: const EdgeInsets.fromLTRB(8, 4, 8, 112),
-                      gridDelegate: PostCard.gridDelegate(context),
-                      itemCount: posts.length,
-                      itemBuilder:
-                          (context, index) => AppReveal(
-                            delay: AppReveal.step(index),
-                            child: PostCard(post: posts[index], mePost: false),
-                          ),
-                    )
-                    : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(8, 4, 8, 112),
-                      itemCount: posts.length,
-                      itemBuilder:
-                          (context, index) => AppReveal(
-                            delay: AppReveal.step(index),
-                            child: PostCard(post: posts[index], mePost: false),
-                          ),
-                    ),
-          ),
-        ],
+    final body = Obx(() {
+      if (funcs.globalToken.isEmpty) return const NotLogged();
+      final items = funcs.wishList.toList();
+      final busy = api.wishlistLoading.value;
+      final failed = api.wishlistFailed.value;
+      if (busy) summaries.clear();
+      final lookup = simpleLookup(
+        search.text,
+        fallback: service ? 'SERVICE' : 'JOB',
       );
-    });
-
-    return widget.embedded
-        ? Scaffold(body: SafeArea(child: content))
-        : AppScreen(title: 'Saqlanganlar'.tr, child: content);
-  }
-
-  int _category = 0;
-
-  Widget _buildSearchAndControls(BuildContext context, int count) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: AnimatedCrossFade(
-                duration: const Duration(milliseconds: 180),
-                crossFadeState:
-                    _searchOpen
-                        ? CrossFadeState.showSecond
-                        : CrossFadeState.showFirst,
-                firstChild: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: colors.primary,
-                          borderRadius: BorderRadius.circular(13),
+      final words = _normalize(
+        lookup?.query ?? search.text,
+      ).split(RegExp(r'\s+'));
+      final jobs = items.where((e) => e.postType != 'SERVICE').length;
+      final shown =
+          items
+              .where(
+                (e) =>
+                    (e.postType == 'SERVICE') == service && matches(e, words),
+              )
+              .toList()
+            ..sort(compare);
+      final columns =
+          grid && MediaQuery.textScalerOf(context).scale(14) <= 21 ? 2 : 1;
+      return RefreshIndicator(
+        onRefresh: api.fetchWishlist,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            SliverToBoxAdapter(
+              child: Column(
+                children: [
+                  header(),
+                  if (busy) const LinearProgressIndicator(),
+                  if (failed)
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text('Ro‘yxat yangilanmadi'.tr),
+                        TextButton(
+                          onPressed: api.fetchWishlist,
+                          child: Text('Qayta urinish'.tr),
                         ),
-                        child: Icon(LucideIcons.heart, color: colors.onPrimary),
-                      ),
-                      const SizedBox(width: 11),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      ],
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
-                              'Saqlanganlar'.tr,
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w800,
+                              '${items.length} ${"ta saqlangan".tr}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
-                            Text(
-                              'Ishlar va xizmatlar'.tr,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.onSurface.withValues(alpha: .6),
+                            PopupMenuButton<bool>(
+                              tooltip: 'Saralash'.tr,
+                              initialValue: newest,
+                              onSelected: (v) {
+                                setState(() {
+                                  newest = v;
+                                  similar = null;
+                                });
+                                funcs.storage.write('favorites_newest', v);
+                              },
+                              itemBuilder:
+                                  (_) => [
+                                    for (final v in [true, false])
+                                      PopupMenuItem(
+                                        value: v,
+                                        child: Text(
+                                          (v ? 'Yangilari' : 'Eskilari').tr,
+                                        ),
+                                      ),
+                                  ],
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                child: Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text('${"Saralash".tr}  '),
+                                    Text(
+                                      (similar != null
+                                              ? 'Moslari'
+                                              : newest
+                                              ? 'Yangilari'
+                                              : 'Eskilari')
+                                          .tr,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    const Icon(Icons.arrow_drop_down),
+                                  ],
+                                ),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                secondChild: TextField(
-                  autofocus: true,
-                  onChanged: (value) => setState(() => _query = value),
-                  decoration: InputDecoration(
-                    hintText: 'E’lonlarni qidirish'.tr,
-                    prefixIcon: const Icon(LucideIcons.search),
-                    suffixIcon: IconButton(
-                      onPressed:
-                          () => setState(() {
-                            _query = '';
-                            _searchOpen = false;
-                          }),
-                      icon: const Icon(LucideIcons.x),
+                        DecoratedBox(
+                          decoration: surface(),
+                          child: Padding(
+                            padding: const EdgeInsets.all(3),
+                            child: Row(
+                              children: [
+                                for (final v in [false, true])
+                                  Expanded(
+                                    child: pill(
+                                      '${(v ? "Xizmatlar" : "Ishlar").tr} (${v ? items.length - jobs : jobs})',
+                                      service == v,
+                                      () {
+                                        setState(() {
+                                          service = v;
+                                          filter = 'ALL';
+                                          similar = null;
+                                        });
+                                      },
+                                      tab: true,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        filters(),
+                        if (similar != null)
+                          InputChip(
+                            label: Text(
+                              '${"O‘xshash".tr} · ${similar!.title ?? ""}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onDeleted: () => setState(() => similar = null),
+                          ),
+                        const SizedBox(height: 14),
+                      ],
                     ),
                   ),
-                ),
-                sizeCurve: Curves.easeOut,
+                ],
               ),
             ),
-            if (!_searchOpen) ...[
-              const SizedBox(width: 8),
-              _RoundAction(
-                icon: LucideIcons.search,
-                tooltip: 'Qidirish'.tr,
-                onTap: () => setState(() => _searchOpen = true),
+            if (shown.isEmpty && !(items.isEmpty && (busy || failed)))
+              SliverToBoxAdapter(child: empty(items.isEmpty)),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                12,
+                0,
+                12,
+                MediaQuery.paddingOf(context).bottom + 24,
               ),
-              const SizedBox(width: 7),
-              _RoundAction(
-                icon:
-                    Get.find<FuncController>().isGridView.value
-                        ? LucideIcons.list
-                        : LucideIcons.grid2x2,
-                tooltip:
-                    Get.find<FuncController>().isGridView.value
-                        ? 'Ro‘yxat ko‘rinishi'.tr
-                        : 'Katakcha ko‘rinishi'.tr,
-                onTap: () => Get.find<FuncController>().isGridView.toggle(),
+              sliver: SliverList.builder(
+                itemCount: (shown.length / columns).ceil(),
+                itemBuilder:
+                    (_, row) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (int i = 0; i < columns; i++) ...[
+                            if (i > 0) const SizedBox(width: 10),
+                            Expanded(
+                              child:
+                                  row * columns + i < shown.length
+                                      ? card(
+                                        shown[row * columns + i],
+                                        columns == 2,
+                                      )
+                                      : const SizedBox.shrink(),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+              ),
+            ),
+          ],
+        ),
+      );
+    });
+    if (widget.embedded) return body;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: _navy,
+        foregroundColor: Colors.white,
+        titleTextStyle: Theme.of(
+          context,
+        ).appBarTheme.titleTextStyle?.copyWith(color: Colors.white),
+        actionsIconTheme: const IconThemeData(color: Colors.white),
+        iconTheme: const IconThemeData(color: Colors.white),
+        surfaceTintColor: Colors.transparent,
+        title: Text('Saqlanganlar'.tr),
+        actions: [
+          IconButton(
+            onPressed: api.fetchWishlist,
+            tooltip: 'Saqlanganlarni yangilash'.tr,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: body,
+    );
+  }
+
+  BoxDecoration surface() => BoxDecoration(
+    color: Theme.of(context).colorScheme.surfaceContainer,
+    borderRadius: BorderRadius.circular(20),
+    boxShadow: const [
+      BoxShadow(color: Color(0x10102B55), blurRadius: 12, offset: Offset(0, 4)),
+    ],
+  );
+  Widget pill(
+    String label,
+    bool selected,
+    VoidCallback tap, {
+    bool tab = false,
+  }) => Semantics(
+    selected: selected,
+    child: TextButton(
+      style: TextButton.styleFrom(
+        backgroundColor:
+            selected ? _navy : Theme.of(context).colorScheme.surfaceContainer,
+        elevation: tab ? 0 : 2,
+        shadowColor: const Color(0x33203967),
+        side: BorderSide.none,
+        foregroundColor:
+            selected ? Colors.white : Theme.of(context).colorScheme.onSurface,
+        padding: EdgeInsets.symmetric(horizontal: tab ? 6 : 9, vertical: 9),
+        minimumSize: Size(0, tab ? 44 : 36),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tab ? 17 : 30),
+        ),
+      ),
+      onPressed: tap,
+      child: Text(
+        label,
+        textAlign: TextAlign.center,
+        style: TextStyle(fontWeight: FontWeight.w700, fontSize: tab ? 15 : 13),
+      ),
+    ),
+  );
+  Widget filters() => Wrap(
+    alignment: WrapAlignment.spaceBetween,
+    spacing: 4,
+    children: [
+      for (final e in choices.entries)
+        pill(e.value.tr, e.key == filter, () => setState(() => filter = e.key)),
+    ],
+  );
+  Widget header() {
+    final small =
+        MediaQuery.sizeOf(context).width < 355 ||
+        MediaQuery.textScalerOf(context).scale(14) > 16;
+    return Container(
+      color: _navy,
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              if (!small) ...[
+                Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Colors.white, width: 2),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: const Icon(
+                    Icons.favorite_border,
+                    color: Colors.white,
+                    size: 26,
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Saqlanganlar'.tr,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                      ),
+                    ),
+                    Text(
+                      'Ishlar va xizmatlar'.tr,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton.filled(
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: _navy,
+                ),
+                tooltip: 'Qidiruv'.tr,
+                onPressed:
+                    () => setState(() {
+                      searching = !searching;
+                      if (!searching) search.clear();
+                    }),
+                icon: Icon(searching ? Icons.close : Icons.search),
+              ),
+              IconButton.filled(
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: _navy,
+                ),
+                tooltip: 'Filtrlash'.tr,
+                onPressed: settings,
+                icon: const Icon(Icons.tune),
               ),
             ],
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Text(
-              '$count ${'ta saqlangan'.tr}',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const Spacer(),
-            Text(
-              'Saralash:'.tr,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurface.withValues(alpha: .6),
-              ),
-            ),
-            const SizedBox(width: 4),
-            DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: _newestFirst ? 'newest' : 'oldest',
-                isDense: true,
-                items: [
-                  DropdownMenuItem(
-                    value: 'newest',
-                    child: Text('Yangilari'.tr),
+          ),
+          if (searching)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: TextField(
+                controller: search,
+                autofocus: true,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  filled: true,
+                  fillColor: Theme.of(context).colorScheme.surface,
+                  hintText: 'Saqlanganlardan qidirish'.tr,
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: VoiceInput(
+                    search,
+                    limit: 120,
+                    changed: (_) => setState(() {}),
                   ),
-                  DropdownMenuItem(value: 'oldest', child: Text('Eskilari'.tr)),
-                ],
-                onChanged:
-                    (value) => setState(() => _newestFirst = value != 'oldest'),
+                ),
               ),
             ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCategoryTabs(BuildContext context, int workCount, int serviceCount) {
-    final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-      child: Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerHighest.withValues(alpha: .7),
-          borderRadius: BorderRadius.circular(15),
-        ),
-        child: Row(
-          children: [
-            _CategoryButton(
-              label: 'Ishlar'.tr,
-              count: workCount,
-              selected: _category == 0,
-              onTap: () => setState(() { _category = 0; _workFilter = 'ALL'; }),
-            ),
-            _CategoryButton(
-              label: 'Xizmatlar'.tr,
-              count: serviceCount,
-              selected: _category == 1,
-              onTap: () => setState(() { _category = 1; _workFilter = 'ALL'; }),
-            ),
-          ],
-        ),
+        ],
       ),
     );
   }
 
-  Widget _buildFilterChips(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return SizedBox(
-      height: 38,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: (_category == 1 ? _serviceFilters : _workFilters).length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final (value, label) = (_category == 1 ? _serviceFilters : _workFilters)[index];
-          final selected = _workFilter == value;
-          return ChoiceChip(
-            label: Text(label.tr),
-            selected: selected,
-            onSelected: (_) => setState(() => _workFilter = value),
-            showCheckmark: false,
-            labelStyle: TextStyle(
-              color: selected ? colors.onPrimary : colors.onSurface,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              fontSize: 12,
-            ),
-            selectedColor: colors.primary,
-            backgroundColor: colors.surfaceContainerHighest.withValues(
-              alpha: .5,
-            ),
-            side: BorderSide.none,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _emptyServices(BuildContext context) {
-    return AppEmptyState(
-      icon: LucideIcons.briefcaseBusiness,
-      title: 'Xizmat e’lonlari hozircha mavjud emas'.tr,
-      message: 'Saqlanganlar orasida xizmat turi bo‘yicha e’lonlar yo‘q.'.tr,
-      actionLabel: 'Ishlar'.tr,
-      actionIcon: const Icon(LucideIcons.arrowLeft),
-      onAction: () => setState(() => _category = 0),
-    );
-  }
-}
-
-class _RoundAction extends StatelessWidget {
-  const _RoundAction({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: colors.surfaceContainerHighest.withValues(alpha: .7),
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: SizedBox(width: 42, height: 42, child: Icon(icon, size: 19)),
-        ),
-      ),
-    );
-  }
-}
-
-class _CategoryButton extends StatelessWidget {
-  const _CategoryButton({
-    required this.label,
-    required this.count,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final int count;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Expanded(
-      child: Material(
-        color: selected ? colors.primary : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 11),
-            child: Center(
-              child: Text(
-                '${label.tr} ($count)',
-                style: TextStyle(
-                  color: selected ? colors.onPrimary : colors.onSurface,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13,
-                ),
+  void settings() {
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder:
+          (ctx) => SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Filtrlash'.tr,
+                    style: Theme.of(ctx).textTheme.titleLarge,
+                  ),
+                  for (final e in choices.entries)
+                    ListTile(
+                      title: Text(e.value.tr),
+                      trailing:
+                          filter == e.key ? const Icon(Icons.check) : null,
+                      onTap: () {
+                        setState(() => filter = e.key);
+                        Navigator.pop(ctx);
+                      },
+                    ),
+                  const Divider(),
+                  for (final v in [false, true])
+                    ListTile(
+                      leading: Icon(v ? Icons.grid_view : Icons.list),
+                      title: Text((v ? 'Panjara' : 'Ro‘yxat').tr),
+                      trailing: v == grid ? const Icon(Icons.check) : null,
+                      onTap: () {
+                        setState(() => grid = v);
+                        funcs.storage.write('favorites_grid', v);
+                        Navigator.pop(ctx);
+                      },
+                    ),
+                  TextButton(
+                    onPressed: () {
+                      setState(reset);
+                      Navigator.pop(ctx);
+                    },
+                    child: Text('Filtrlarni tozalash'.tr),
+                  ),
+                ],
               ),
             ),
           ),
-        ),
+    );
+  }
+
+  Widget empty(bool all) {
+    final filtered =
+        filter != 'ALL' || search.text.isNotEmpty || similar != null;
+    return Padding(
+      padding: const EdgeInsets.all(28),
+      child: Column(
+        children: [
+          CircleAvatar(
+            radius: 36,
+            backgroundColor: const Color(0xffe1edff),
+            child: Icon(
+              filtered ? Icons.search_off : Icons.favorite_outline,
+              size: 34,
+              color: _navy,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            (filtered
+                    ? 'Mos natija topilmadi'
+                    : all
+                    ? 'Hali saqlanganlar yo‘q'
+                    : service
+                    ? 'Saqlangan xizmatlar yo‘q'
+                    : 'Saqlangan ishlar yo‘q')
+                .tr,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          if (!filtered)
+            Text(
+              'Saqlash uchun e’londagi yurakchani bosing.'.tr,
+              textAlign: TextAlign.center,
+            ),
+          const SizedBox(height: 14),
+          FilledButton(
+            onPressed: () {
+              if (filtered) {
+                setState(reset);
+              } else if (widget.embedded) {
+                funcs.setBarIndex(0);
+              } else {
+                Get.back();
+              }
+            },
+            child: Text(
+              (filtered ? 'Filtrlarni tozalash' : 'E’lonlarni ko‘rish').tr,
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -1,3 +1,4 @@
+import 'dart:math' show Random;
 import 'dart:ui';
 
 import 'package:device_info_plus/device_info_plus.dart';
@@ -53,6 +54,7 @@ class FuncController extends GetxController {
   final RxList<Map<String, dynamic>> regions = <Map<String, dynamic>>[].obs;
   final RxList<Map<String, dynamic>> districts = <Map<String, dynamic>>[].obs;
   final RxList<Map<String, dynamic>> categories = <Map<String, dynamic>>[].obs;
+  final extraAreas = <({int region, int? district, String name})>[].obs;
   final RxnInt selectedRegion = RxnInt(); // null boshlang‘ich qiymat
   final RxnInt selectedDistrict = RxnInt(); // null boshlang‘ich qiymat
   final RxnInt selectedCategory = RxnInt(); // null boshlang‘ich qiymat
@@ -79,14 +81,32 @@ class FuncController extends GetxController {
     super.onInit();
     _restoreSavedFeedFilters();
     _filterWorkers.addAll([
-      ever<String>(mainFeedFilter, (value) => storage.write('feed_filter', value)),
+      ever<String>(
+        mainFeedFilter,
+        (value) => storage.write('feed_filter', value),
+      ),
       ever<bool>(isGridView, (value) => storage.write('feed_grid_view', value)),
-      ever<int?>(selectedRegion, (value) => _storeNullable('feed_region', value)),
-      ever<int?>(selectedDistrict, (value) => _storeNullable('feed_district', value)),
-      ever<int?>(selectedCategory, (value) => _storeNullable('feed_category', value)),
+      ever<int?>(
+        selectedRegion,
+        (value) => _storeNullable('feed_region', value),
+      ),
+      ever<int?>(
+        selectedDistrict,
+        (value) => _storeNullable('feed_district', value),
+      ),
+      ever<int?>(
+        selectedCategory,
+        (value) => _storeNullable('feed_category', value),
+      ),
       ever<String?>(jobType, (value) => _storeNullable('feed_job_type', value)),
-      ever<String?>(employmentType, (value) => _storeNullable('feed_employment', value)),
-      ever<String?>(serviceAvailability, (value) => _storeNullable('feed_service_availability', value)),
+      ever<String?>(
+        employmentType,
+        (value) => _storeNullable('feed_employment', value),
+      ),
+      ever<String?>(
+        serviceAvailability,
+        (value) => _storeNullable('feed_service_availability', value),
+      ),
     ]);
   }
 
@@ -95,7 +115,14 @@ class FuncController extends GetxController {
     final gridView = storage.read('feed_grid_view');
     if (gridView is bool) isGridView.value = gridView;
     if (feedFilter is String &&
-        const {'ALL', 'FULL_TIME', 'SERVICE', 'DAILY', 'REMOTE'}.contains(feedFilter)) {
+        const {
+          'ALL',
+          'JOB',
+          'FULL_TIME',
+          'SERVICE',
+          'DAILY',
+          'REMOTE',
+        }.contains(feedFilter)) {
       mainFeedFilter.value = feedFilter;
     }
     selectedRegion.value = _storedInt('feed_region');
@@ -154,15 +181,15 @@ class FuncController extends GetxController {
     try {
       if (GetPlatform.isAndroid) {
         AndroidDeviceInfo androidInfo = await deviceInfo.androidInfo;
-        deviceName.value = androidInfo.model ?? 'Noma’lum';
-        deviceModel.value = androidInfo.model ?? 'Noma’lum';
-        deviceId.value = androidInfo.id ?? 'Noma’lum';
+        deviceName.value = androidInfo.model;
+        deviceModel.value = androidInfo.model;
+        deviceId.value = await _installationId();
         platform.value = 'Android';
       } else if (GetPlatform.isIOS) {
         IosDeviceInfo iosInfo = await deviceInfo.iosInfo;
-        deviceName.value = iosInfo.name ?? 'Noma’lum';
-        deviceModel.value = iosInfo.model ?? 'Noma’lum';
-        deviceId.value = iosInfo.identifierForVendor ?? 'Noma’lum';
+        deviceName.value = iosInfo.name;
+        deviceModel.value = iosInfo.model;
+        deviceId.value = iosInfo.identifierForVendor ?? await _installationId();
         platform.value = 'iOS';
       }
       print('Qurilma ma’lumotlari olindi.');
@@ -171,41 +198,58 @@ class FuncController extends GetxController {
     }
   }
 
+  // Android Build.ID is shared by phones running the same firmware.
+  Future<String> _installationId() async {
+    const key = 'device_installation_id';
+    final saved = storage.read(key);
+    if (saved is String && saved.isNotEmpty) return saved;
+    final rng = Random.secure();
+    final value =
+        List.generate(
+          16,
+          (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0'),
+        ).join();
+    await storage.write(key, value);
+    return value;
+  }
+
+  bool _syncingDevice = false;
+  bool _syncAgain = false;
   Future<void> checkAndHandleDevice() async {
-    // Brauzer preview qurilmani mobil hisobga bog‘lashni boshlamasin.
     if (kIsWeb) return;
+    if (_syncingDevice) {
+      _syncAgain = true;
+      return;
+    }
+    _syncingDevice = true;
     try {
+      final session = getToken();
+      if (session == null || session.isEmpty) return;
       await fetchDeviceInfo();
-      if (deviceId.value.isEmpty) {
-        print('Qurilma ID topilmadi');
-        ShowToast.show(
-          'Xatolik',
-          'Qurilma ID sini olishda xato yuz berdi',
-          3,
-          1,
-        );
-        return;
+      if (deviceId.value.isEmpty || session != globalToken.value) return;
+      final api = Get.find<ApiController>();
+      if (!await api.fetchDevices() || session != globalToken.value) return;
+      final all = devicesModel.value.data ?? [];
+      final match =
+          all.firstWhereOrNull((d) => d.deviceId == deviceId.value) ??
+          all.firstWhereOrNull(
+            (d) => fcmToken.value.isNotEmpty && d.fcmToken == fcmToken.value,
+          );
+      if (match?.deviceId?.isNotEmpty == true &&
+          GetPlatform.isAndroid &&
+          match!.deviceId != deviceId.value) {
+        deviceId.value = match.deviceId!;
+        await storage.write('device_installation_id', deviceId.value);
       }
-      // 2. Serverdagi qurilmalarni olish
-      final apiController = Get.find<ApiController>();
-      await apiController.fetchDevices();
-
-      // 3. Qurilma deviceId sini tekshirish
-      final devices = devicesModel.value.data ?? [];
-      final matchingDevice = devices.firstWhereOrNull(
-        (device) => device.deviceId == deviceId.value,
-      );
-
-      if (matchingDevice != null && matchingDevice.id != null) {
-        print('Ushbu qurilma hisobga ulangan.');
-        await apiController.loginDevice(matchingDevice.id!);
-      } else {
-        print('Qurilma topilmadi, yangi qurilma yaratilmoqda');
-        await apiController.createDevice();
+      await api.syncDevice(match, session);
+    } catch (_) {
+      debugPrint('Qurilma server bilan sinxronlanmadi.');
+    } finally {
+      _syncingDevice = false;
+      if (_syncAgain) {
+        _syncAgain = false;
+        checkAndHandleDevice();
       }
-    } catch (e) {
-      print('Qurilma tekshirishda xato: $e');
-      ShowToast.show('Xatolik', 'Qurilma tekshirishda xato: $e', 3, 1);
     }
   }
 
@@ -244,6 +288,7 @@ class FuncController extends GetxController {
 
   Future<void> saveToken(String token) async {
     await storage.write('token', token);
+    if (globalToken.value != token) clearWishList();
     globalToken.value = token;
     hasToken.value = token.isNotEmpty;
   }
@@ -277,12 +322,23 @@ class FuncController extends GetxController {
   Future<void> deleteToken() async {
     await storage.remove('token');
     globalToken.value = '';
+    clearWishList();
+    userMe.value = UserMe();
+    meStats.value = MeStats();
+    devicesModel.value = DevicesModel();
+    resumes.clear();
+    totalResumes.value = 0;
+    mePosts.clear();
+    totalMePosts.value = 0;
     hasToken.value = false;
   }
 
   String get tokenBearer => storage.read('token') ?? '';
 
   void clearFilters() {
+    extraAreas.clear();
+    mainFeedFilter.value = 'ALL';
+    serviceSearchMode.value = false;
     selectedRegion.value = null;
     selectedDistrict.value = null;
     selectedCategory.value = null;

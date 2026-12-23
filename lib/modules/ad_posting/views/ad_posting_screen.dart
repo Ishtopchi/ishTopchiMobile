@@ -1,3 +1,7 @@
+import '../../ai/quick_assist.dart';
+import '../../ai/voice_input.dart';
+import '../../../core/utils/breakpoints.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:dropdown_button2/dropdown_button2.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -8,18 +12,15 @@ import 'package:ishtopchi/controllers/funcController.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_animations/flutter_map_animations.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:mask_text_input_formatter/mask_text_input_formatter.dart';
-import '../../../core/utils/breakpoints.dart';
 import '../../../common/widgets/app_ui.dart';
-import '../../../common/widgets/premium_components.dart';
 import '../../../common/widgets/map_attribution.dart';
 import '../../../common/widgets/not_logged.dart';
 import '../../../common/widgets/success_notification.dart';
 import '../../../config/theme/app_colors.dart';
 import '../../../config/theme/app_dimensions.dart';
 import '../../../config/theme/app_theme.dart';
-import '../../../controllers/theme_controller.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../core/utils/salary_format.dart';
 import '../controllers/ad_posting_controller.dart';
@@ -33,124 +34,43 @@ class AdPostingScreen extends StatefulWidget {
   State<AdPostingScreen> createState() => _AdPostingScreenState();
 }
 
-class _AdTypeCard extends StatelessWidget {
-  const _AdTypeCard({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.tint,
-    required this.selected,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final Color tint;
-  final bool selected;
-  final bool enabled;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Opacity(
-      opacity: enabled ? 1 : .58,
-      child: Material(
-        color: theme.cardTheme.color ?? colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(18),
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: selected ? colors.primary : colors.outlineVariant,
-                width: selected ? 1.5 : 1,
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 46,
-                  height: 46,
-                  decoration: BoxDecoration(
-                    color: tint.withValues(alpha: .12),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(icon, color: tint, size: 22),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        subtitle,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurface.withValues(alpha: .62),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Icon(
-                  selected ? LucideIcons.circleCheck : LucideIcons.circle,
-                  color: selected ? colors.primary : colors.outline,
-                  size: 21,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ReviewLine extends StatelessWidget {
-  const _ReviewLine({required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: colors.primary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _AdPostingScreenState extends State<AdPostingScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   final AdPostingController controller = Get.find<AdPostingController>();
   final FuncController funcController = Get.find<FuncController>();
-  final ThemeController themeController = Get.find<ThemeController>();
   late final AnimatedMapController _animatedMapController;
   late final Worker _submissionWorker;
+  Worker? _noteWorker;
+  void _takeNote(String? note) {
+    if (note == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || controller.requestedNote.value != note) return;
+      controller.requestedNote.value = null;
+      if (funcController.barIndex.value != 2 ||
+          !funcController.hasToken.value ||
+          controller.isSubmitting.value)
+        return;
+      if (_step == 1) {
+        await _autoSaveDraft();
+        if (!mounted) return;
+        if (_savingDraft ||
+            (_draftSnapshot != _lastDraftSnapshot &&
+                (controller.contentController.text.isNotEmpty ||
+                    controller.titleController.text.isNotEmpty))) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Joriy qoralamani saqlab, qayta urinib ko‘ring.'),
+            ),
+          );
+          return;
+        }
+        controller.isMapReady.value = false;
+        setState(() => _step = 0);
+      }
+      await _quickPost(note);
+    });
+  }
+
   final _formKey = GlobalKey<FormState>();
   final _scrollController = ScrollController();
   final _jobTypeFieldKey = GlobalKey<FormFieldState>();
@@ -171,6 +91,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
   final _emailFieldKey = GlobalKey<FormFieldState>();
 
   int _step = 0;
+  bool _quickDraft = false;
   bool _openingForm = false;
   bool _savingDraft = false;
   bool _mapTilesUnavailable = false;
@@ -183,6 +104,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
 
   String get _draftSnapshot => [
     _selectedAdKind,
+    controller.jobDetails,
     controller.titleController.text,
     controller.contentController.text,
     controller.phoneNumberController.text,
@@ -206,11 +128,14 @@ class _AdPostingScreenState extends State<AdPostingScreen>
   ].join('|');
 
   Future<void> _autoSaveDraft() async {
-    if (_savingDraft || controller.isSubmitting.value) return;
-    if (controller.titleController.text.trim().isEmpty &&
+    if (_step != 1 || _savingDraft || controller.isSubmitting.value) return;
+    if (controller.requirements.text.trim().isEmpty &&
+        controller.workHours.text.trim().isEmpty &&
+        controller.titleController.text.trim().isEmpty &&
         controller.contentController.text.trim().isEmpty &&
-        controller.selectedImage.value == null)
+        controller.selectedImage.value == null) {
       return;
+    }
     final snapshot = _draftSnapshot;
     if (snapshot == _lastDraftSnapshot) return;
     _savingDraft = true;
@@ -301,7 +226,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
   }
 
   List<Map<String, String>> get _combinedWorkOptions => [
-    ...jobTypes,
+    ...jobTypes.where((e) => !['DAILY', 'REMOTE'].contains(e['value'])),
     for (final item in employmentTypes)
       if (item['value'] != null &&
           item['value']!.isNotEmpty &&
@@ -326,7 +251,8 @@ class _AdPostingScreenState extends State<AdPostingScreen>
   String? _validatePriceFrom(String? value) {
     final digits = salaryDigits(value ?? '');
     if (digits.isEmpty) {
-      return _isServiceAd && controller.servicePriceType.value == 'FIXED'
+      return _fixed ||
+              (_isServiceAd && controller.servicePriceType.value == 'FIXED')
           ? 'Narxni kiriting'
           : null;
     }
@@ -343,8 +269,9 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     final from = int.tryParse(
       salaryDigits(controller.salaryFromController.text),
     );
-    if (from != null && amount < from)
+    if (from != null && amount < from) {
       return 'Yuqori narx pastki narxdan kam bo‘lmasin';
+    }
     return null;
   }
 
@@ -360,6 +287,10 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _selectedAdKind = widget.initialPostType;
+    if (widget.initialPostType == 'JOB') {
+      _noteWorker = ever<String?>(controller.requestedNote, _takeNote);
+      _takeNote(controller.requestedNote.value);
+    }
     controller.selectedPostType.value = _selectedAdKind;
     _animatedMapController = AnimatedMapController(
       mapController: controller.mapController,
@@ -383,6 +314,9 @@ class _AdPostingScreenState extends State<AdPostingScreen>
             if (!mounted) return;
             setState(() {
               _step = 0;
+              _openedAdKind = null;
+              _fixed = false;
+              _lastDraftSnapshot = null;
               _reviewError = null;
             });
             if (widget.initialPostType == 'SERVICE') {
@@ -404,6 +338,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     _draftTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_autoSaveDraft());
+    _noteWorker?.dispose();
     _submissionWorker.dispose();
     controller.isMapReady.value = false;
     _animatedMapController.dispose();
@@ -424,6 +359,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
   void _scrollToErrorField() {
     final List<GlobalKey<FormFieldState>> fieldKeys = [
       _titleFieldKey,
+      _dateKey,
       _contentFieldKey,
       _salaryFromFieldKey,
       _salaryToFieldKey,
@@ -452,421 +388,946 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     }
   }
 
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: _step == 0,
-    onPopInvokedWithResult: (didPop, _) {
-      if (didPop || _step == 0) return;
-      setState(() {
-        controller.isMapReady.value = false;
-        _step--;
-      });
-      unawaited(_autoSaveDraft());
-    },
-    child: Scaffold(
-      resizeToAvoidBottomInset: true,
-      body: SafeArea(
-        top: false,
-        child: AppContentWidth(child: _buildBody(context)),
-      ),
+  static const _navy = Color(0xff03234d);
+  static const _ink = Color(0xff061935);
+  static const _kinds = [
+    (
+      'JOB',
+      'Ish e’loni joylash',
+      'Doimiy, to‘liq ish va uzoq muddatli hamkorlik uchun',
+      'job',
+      Color(0xffd6e8ff),
     ),
-  );
-
-  Widget _buildBody(BuildContext context) => Obx(() {
-    if (!funcController.hasToken.value) {
-      return NotLogged();
+    (
+      'DAILY',
+      'Kunlik ishlar',
+      'Qisqa muddatli, loyihaviy yoki vaqtinchalik ishlar',
+      'daily',
+      Color(0xffeae6ff),
+    ),
+    (
+      'REMOTE',
+      'Masofaviy ishlar',
+      'Onlayn, frilanser va masofadan bajariladigan ishlar',
+      'remote',
+      Color(0xffd7f8f1),
+    ),
+  ];
+  bool _fixed = false, _thinking = false;
+  final _dateKey = GlobalKey<FormFieldState>();
+  Future<void> _back() async {
+    if (_openingForm || _savingDraft || controller.isSubmitting.value) return;
+    if (_step == 0 || widget.initialPostType == 'SERVICE') {
+      if (Navigator.canPop(context)) {
+        Navigator.pop(context);
+      } else {
+        funcController.setBarIndex(0);
+      }
+      return;
     }
+    await _autoSaveDraft();
+    if (!mounted) return;
+    controller.isMapReady.value = false;
+    setState(() {
+      _step = 0;
+      _reviewError = null;
+    });
+  }
 
-    if (_step == 2) return _buildReview(context);
-    return Column(
-      children: [
-        Expanded(
-          child:
-              _step == 0 ? _buildTypeSelection(context) : _buildForm(context),
+  @override
+  Widget build(BuildContext context) => Obx(() {
+    final editing = _step == 1;
+    final title =
+        !editing
+            ? 'E’lon joylash'
+            : _isDailyAd
+            ? 'Kunlik ishlar e’loni'
+            : _isRemoteAd
+            ? 'Masofaviy ish e’loni'
+            : _isServiceAd
+            ? 'Xizmat qo‘shish'
+            : 'Ish e’loni joylash';
+    final busy = controller.isSubmitting.value;
+    return PopScope(
+      canPop:
+          funcController.barIndex.value != 2 ||
+          !editing ||
+          widget.initialPostType == 'SERVICE',
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _back();
+      },
+      child: Scaffold(
+        backgroundColor: _navy,
+        appBar: AppBar(
+          centerTitle: true,
+          backgroundColor: _navy,
+          foregroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          leading: IconButton(
+            tooltip: 'Orqaga'.tr,
+            onPressed: _back,
+            icon: const Icon(LucideIcons.arrowLeft, color: Colors.white),
+          ),
+          title: Text(
+            title.tr,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          actions: [
+            if (editing)
+              IconButton(
+                tooltip: 'Qoralama saqlash'.tr,
+                icon: const Icon(LucideIcons.save, color: Colors.white),
+                onPressed: busy || _savingDraft ? null : _save,
+              ),
+          ],
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_step == 1 && _reviewError != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    _reviewError!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+        body: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [_navy, Theme.of(context).scaffoldBackgroundColor],
+              stops: const [.35, .8],
+            ),
+          ),
+          child: SafeArea(
+            top: false,
+            child: AppContentWidth(
+              child:
+                  !funcController.hasToken.value
+                      ? Material(
+                        color: Theme.of(context).scaffoldBackgroundColor,
+                        child: NotLogged(),
+                      )
+                      : AbsorbPointer(
+                        absorbing: busy || _openingForm,
+                        child:
+                            editing
+                                ? _buildForm(context)
+                                : _buildTypeSelection(context),
+                      ),
+            ),
+          ),
+        ),
+      ),
+    );
+  });
+  Future<void> _save() async {
+    setState(() => _savingDraft = true);
+    try {
+      await controller.saveDraft(_selectedAdKind);
+      if (mounted) {
+        Get.snackbar(
+          'Qoralama saqlandi'.tr,
+          'Keyin davom ettirishingiz mumkin'.tr,
+        );
+      }
+    } catch (_) {
+      if (mounted) Get.snackbar('Xatolik'.tr, 'Qoralamani saqlab bo‘lmadi'.tr);
+    } finally {
+      if (mounted) setState(() => _savingDraft = false);
+    }
+  }
+
+  static const _round = BorderRadius.vertical(top: Radius.circular(26));
+  static const _shadow = [
+    BoxShadow(color: Color(0x18003388), blurRadius: 12, offset: Offset(0, 5)),
+  ];
+  Widget _art(String asset, double width) => SvgPicture.asset(
+    'assets/post_$asset.svg',
+    width: width,
+    height: width * .68,
+    excludeFromSemantics: true,
+  );
+  Widget _buildTypeSelection(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final service = widget.initialPostType == 'SERVICE';
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [_navy, Color(0xff063574), _navy],
+              ),
+            ),
+            child: CustomPaint(
+              painter: const _PostWaves(),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+                child: Column(
+                  children: [
+                    _art('intro', 168),
+                    Text(
+                      service
+                          ? 'Xizmat qo‘shish'.tr
+                          : 'E’lon turini tanlang'.tr,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 23,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Text(
+                      'O‘zingizga mos e’lon turini tanlab, kerakli ma’lumotlarni to‘ldiring.'
+                          .tr,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Color(0xffe1efff),
+                        fontSize: 14,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 18, 14, 24),
+            decoration: BoxDecoration(
+              borderRadius: _round,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors:
+                    dark
+                        ? [const Color(0xff11243d), const Color(0xff07192e)]
+                        : [Colors.white, const Color(0xffedf4ff)],
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_openingForm) const LinearProgressIndicator(),
+                if (!service) ...[
+                  Material(
+                    color:
+                        dark
+                            ? const Color(0xff2b2852)
+                            : const Color(0xffedeaff),
+                    borderRadius: BorderRadius.circular(20),
+                    child: ListTile(
+                      onTap: _openingForm ? null : _quickPost,
+                      leading: const CircleAvatar(
+                        backgroundColor: Color(0xff593cce),
+                        foregroundColor: Colors.white,
+                        child: Icon(Icons.auto_awesome),
+                      ),
+                      title: const Text(
+                        'Tez e’lon',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: const Text('Bir xabarda yozing yoki ayting'),
+                      trailing: const Icon(Icons.mic_rounded),
                     ),
                   ),
+                  const SizedBox(height: 14),
+                ],
+                if (service)
+                  FilledButton(
+                    onPressed: () => _openForm(),
+                    child: Text('Davom etish'.tr),
+                  )
+                else
+                  for (final k in _kinds)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: _shadow,
+                      ),
+                      child: Material(
+                        color: dark ? const Color(0xff1a324d) : Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () {
+                            _selectedAdKind = k.$1;
+                            _openForm(restore: controller.hasDraft(k.$1));
+                          },
+                          child: Ink(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  k.$5.withValues(alpha: dark ? 0.14 : .5),
+                                  k.$5.withValues(alpha: 0),
+                                  k.$5.withValues(
+                                    alpha:
+                                        dark
+                                            ? 0.12
+                                            : _selectedAdKind == k.$1
+                                            ? 0.9
+                                            : .14,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 16,
+                            ),
+                            child: Row(
+                              children: [
+                                _art(
+                                  k.$4,
+                                  MediaQuery.sizeOf(context).width < 350
+                                      ? 66
+                                      : 86,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        k.$2.tr,
+                                        style: TextStyle(
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w800,
+                                          color: dark ? Colors.white : _ink,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        controller.hasDraft(k.$1)
+                                            ? 'Qoralamani davom ettirish'.tr
+                                            : k.$3.tr,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          height: 1.35,
+                                          color: dark ? Colors.white70 : _ink,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(
+                                  LucideIcons.chevronRight,
+                                  color: Color(0xff206aff),
+                                  size: 21,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: dark ? Colors.white10 : const Color(0xffe1edff),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(LucideIcons.info, color: Color(0xff337bff)),
+                      const SizedBox(width: 13),
+                      Expanded(
+                        child: Text(
+                          'E’lonlar moderatorlar tomonidan tekshiriladi va qoidalarga mos bo‘lsa, qidiruvda ko‘rsatiladi.'
+                              .tr,
+                          style: const TextStyle(fontSize: 13, height: 1.4),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              if (_step == 0)
-                PremiumButton(
-                  label: 'Davom etish'.tr,
-                  icon: LucideIcons.arrowRight,
-                  loading: _openingForm,
-                  onPressed: _openingForm ? null : () => _openForm(),
-                )
-              else
-                _buildSubmitButton(context),
-            ],
+              ],
+            ),
           ),
         ),
       ],
     );
-  });
+  }
 
-  Widget _buildForm(BuildContext context) => SingleChildScrollView(
-    controller: _scrollController,
-    // "Joylashtirish" tugmasi pastki suzuvchi panel ostida qolmasin.
-    padding: EdgeInsets.fromLTRB(
-      AppDimensions.paddingMedium,
-      AppDimensions.paddingMedium,
-      AppDimensions.paddingMedium,
-      AppDimensions.paddingMedium,
-    ),
-    child: Form(
-      key: _formKey,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildWizardHeader(context),
-          SizedBox(height: AppDimensions.paddingMedium),
-          AppSectionLabel(
-            text:
-                (_isServiceAd ? 'Xizmat e’loni ma’lumotlari' : _jobFormTitle)
-                    .tr,
-          ),
-          SizedBox(height: AppDimensions.paddingSmall),
-          Text(
-            (_isServiceAd
-                    ? 'Xizmat turi, bajariladigan ishlar va xizmat hududini yozing.'
-                    : _jobFormHelp)
-                .tr,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(
-                context,
-              ).colorScheme.onSurface.withValues(alpha: .62),
-            ),
-          ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: PremiumButton(
-              kind: PremiumButtonKind.save,
-              expand: false,
-              loading: _savingDraft,
-              onPressed:
-                  _savingDraft
-                      ? null
-                      : () async {
-                        setState(() => _savingDraft = true);
-                        try {
-                          await controller.saveDraft(_selectedAdKind);
-                          if (!mounted) return;
-                          Get.snackbar(
-                            'Qoralama saqlandi'.tr,
-                            'Keyin davom ettirishingiz mumkin'.tr,
-                          );
-                        } catch (_) {
-                          if (!mounted) return;
-                          Get.snackbar(
-                            'Xatolik'.tr,
-                            'Qoralamani saqlab bo‘lmadi'.tr,
-                          );
-                        } finally {
-                          if (mounted) setState(() => _savingDraft = false);
-                        }
-                      },
-              icon: LucideIcons.save,
-              label: 'Qoralama saqlash'.tr,
-            ),
-          ),
-          SizedBox(height: AppDimensions.paddingMedium),
-          _buildImagePicker(context),
-          SizedBox(height: AppDimensions.paddingMedium),
-          _buildTextField(
-            context,
-            controller.titleController,
-            '${'E’lon sarlavhasi'.tr} *'.tr,
-            _isServiceAd ? 'Masalan: Uy tozalash xizmati'.tr : _jobTitleHint.tr,
-            maxLines: 1,
-            keyboardType: TextInputType.text,
-            validator:
-                (value) =>
-                    value == null || value.trim().isEmpty
-                        ? 'Sarlavha kiritilishi shart'.tr
-                        : null,
-            fieldKey: _titleFieldKey,
-            prefixIcon:
-                _isServiceAd
-                    ? LucideIcons.wrench
-                    : LucideIcons.briefcaseBusiness,
-          ),
-          SizedBox(height: AppDimensions.paddingMedium),
-          _buildTextField(
-            context,
-            controller.contentController,
-            _isServiceAd
-                ? '${'Xizmat tavsifi'.tr} *'
-                : '${'Tavsif, talablar va ish sharoitlari'.tr} *',
-            _isServiceAd
-                ? 'Xizmat mazmuni, shartlari va hududini yozing'.tr
-                : _jobFormHelp.tr,
-            maxLines: 4,
-            keyboardType: TextInputType.multiline,
-            validator:
-                (value) =>
-                    value == null || value.trim().isEmpty
-                        ? 'Tavsif kiritilishi shart'.tr
-                        : null,
-            fieldKey: _contentFieldKey,
-            prefixIcon: LucideIcons.fileText,
-          ),
-          SizedBox(height: AppDimensions.paddingMedium),
-          if (_isServiceAd) ...[
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: controller.servicePriceType.value,
-              decoration: InputDecoration(
-                labelText: 'Narx turi'.tr,
-                prefixIcon: const Icon(LucideIcons.wallet),
-              ),
-              items: [
-                DropdownMenuItem(
-                  value: 'NEGOTIABLE',
-                  child: Text('Kelishiladi'.tr),
+  Widget _options(String name, List<String> values) {
+    final selected = controller.details[name];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(name.tr, style: const TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 5),
+        Wrap(
+          spacing: 6,
+          runSpacing: 5,
+          children: [
+            for (final v in values)
+              ChoiceChip(
+                shape: const StadiumBorder(),
+                labelPadding: const EdgeInsets.symmetric(horizontal: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                label: Text(
+                  v.tr,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color:
+                        selected == v
+                            ? Colors.white
+                            : Theme.of(context).colorScheme.onSurface,
+                  ),
                 ),
-                DropdownMenuItem(
-                  value: 'FIXED',
-                  child: Text('Belgilangan narx'.tr),
+                selected: selected == v,
+                side: const BorderSide(color: Color(0x284077bc)),
+                selectedColor: _navy,
+                elevation: 2,
+                shadowColor: const Color(0x332050b0),
+                checkmarkColor: Colors.white,
+                onSelected: (_) => controller.details[name] = v,
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
+  Widget _dailyDate() => FormField<String>(
+    key: _dateKey,
+    initialValue: controller.details['Boshlanish sanasi'],
+    validator: (s) => s == null ? 'Ish sanasini tanlang'.tr : null,
+    builder:
+        (field) => InkWell(
+          onTap: () async {
+            final now = DateTime.now();
+            final d = await showDatePicker(
+              context: context,
+              firstDate: DateUtils.dateOnly(now),
+              lastDate: DateTime(now.year + 3),
+              initialDate: now,
+            );
+            if (!mounted || d == null) return;
+            final date =
+                '${d.day.toString().padLeft(2, "0")}.${d.month.toString().padLeft(2, "0")}.${d.year}';
+            field.didChange(date);
+            controller.details['Boshlanish sanasi'] = date;
+          },
+          child: InputDecorator(
+            decoration: InputDecoration(
+              labelText: 'Ish sanasi *'.tr,
+              errorText: field.errorText,
+              prefixIcon: const Icon(LucideIcons.calendarDays),
+            ),
+            child: Text(field.value ?? 'Sanani tanlang'.tr),
+          ),
+        ),
+  );
+  Future<void> _quickPost([String? initial]) async {
+    final text =
+        initial ??
+        await askOnce(
+          context,
+          title: 'Tez e’lon',
+          hint:
+              'Masalan, Qo‘qonda sotuvchi kerak, oylik 4–6 million, ish vaqti 09:00–18:00.',
+          action: 'Qoralama tayyorlash',
+        );
+    if (!mounted || text == null || _openingForm) return;
+    final note = JobNote(text);
+    final kind = await showDialog<String>(
+      context: context,
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('E’lon turini tasdiqlang'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(note.title),
+                  if (note.from != null)
+                    Text(
+                      '${formatSalary(note.from)}${note.to == null ? "" : " – ${formatSalary(note.to)}"} so‘m',
+                    ),
+                  if (note.hours != null) Text(note.hours!),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Qoralama ochiladi. Ma’lumotlarni tekshirib, yetishmagan joylarni to‘ldiring.',
+                  ),
+                  for (final k in _kinds)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        k.$1 == note.kind
+                            ? Icons.check_circle
+                            : Icons.circle_outlined,
+                        color: k.$1 == note.kind ? Colors.blue : null,
+                      ),
+                      title: Text(k.$2),
+                      onTap: () => Navigator.pop(ctx, k.$1),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Bekor qilish'),
+              ),
+            ],
+          ),
+    );
+    if (kind == null || !mounted) return;
+    final c = controller;
+    if (c.hasDraft(kind) ||
+        _openedAdKind == kind && c.contentController.text.isNotEmpty) {
+      final replace = await showDialog<bool>(
+        context: context,
+        builder:
+            (ctx) => AlertDialog(
+              title: const Text('Qoralama mavjud'),
+              content: const Text(
+                'Bu turdagi oldingi qoralamani yangi matn bilan almashtirasizmi?',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Bekor qilish'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Almashtirish'),
                 ),
               ],
-              onChanged: (value) {
-                if (value != null) {
-                  setState(() => controller.servicePriceType.value = value);
-                }
-              },
             ),
-            SizedBox(height: AppDimensions.paddingMedium),
-          ],
-          if (!_isServiceAd || controller.servicePriceType.value == 'FIXED')
-            AppSectionLabel(
-              text:
-                  _isServiceAd
-                      ? 'Narx oralig‘i'
-                      : _isRemoteAd || _isDailyAd
-                      ? 'To‘lov oralig‘i'
-                      : 'Oylik oralig‘i',
+      );
+      if (!mounted || replace != true) return;
+    }
+    _selectedAdKind = kind;
+
+    await _openForm(fresh: true);
+    if (!mounted || _step != 1 || _openedAdKind != kind) return;
+    c.titleController.text = note.title;
+    c.contentController.text = note.body;
+    c.requirements.text = note.requirements ?? '';
+    c.workHours.text = note.hours ?? '';
+    if (note.duration != null && kind == 'DAILY') {
+      c.details['Ish muddati'] = '${note.duration} kun';
+    }
+    if (note.phone != null) {
+      phoneFormatter.clear();
+      c.phoneNumberController.value = phoneFormatter.formatEditUpdate(
+        TextEditingValue.empty,
+        TextEditingValue(text: note.phone!),
+      );
+    }
+    if (note.from != null) {
+      c.salaryFromController.text = formatSalary(note.from);
+    }
+    if (note.to != null) c.salaryToController.text = formatSalary(note.to);
+    c.selectedCategory.value = note.match(c.categories, 'title');
+    setState(() => _fixed = note.from != null);
+    c.selectedRegionId.value = null;
+    c.selectedDistrictId.value = null;
+    int? region = note.match(c.regions, 'name');
+    if (region == null && kind != 'REMOTE') {
+      final districts = await c.apiController.assistantDistricts();
+      if (!mounted ||
+          _step != 1 ||
+          _selectedAdKind != kind ||
+          c.selectedRegionId.value != null)
+        return;
+      final district = note.match(districts, 'name');
+      if (district == null) return;
+      final parent =
+          districts.firstWhereOrNull((row) => row['id'] == district)?['region'];
+      if (parent is Map &&
+          parent['id'] is int &&
+          c.regions.any((r) => r['id'] == parent['id'])) {
+        region = parent['id'] as int;
+      }
+    }
+    if (region != null && kind != 'REMOTE') {
+      c.selectedRegionId.value = region.toString();
+      await c.loadDistricts(region);
+      if (mounted &&
+          _step == 1 &&
+          _selectedAdKind == kind &&
+          c.selectedRegionId.value == region.toString()) {
+        c.selectedDistrictId.value =
+            note.match(c.districts, 'name')?.toString();
+      }
+    }
+  }
+
+  Future<void> _ai() async {
+    final c = controller;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder:
+          (ctx) => SafeArea(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      'AI ga faqat sarlavha, tavsif va talablar yuboriladi va AI tarixida saqlanadi. Shaxsiy ma’lumotlarni olib tashlang. Yuborish uchun amalni tanlang.'
+                          .tr,
+                    ),
+                  ),
+                  for (final a in [
+                    'Sarlavha taklif qilish',
+                    'Tavsif yozish',
+                    'Talablarni tuzish',
+                    'Tavsif imlosini tuzatish',
+                  ])
+                    ListTile(
+                      leading: const Icon(LucideIcons.sparkles),
+                      title: Text(a.tr),
+                      onTap: () => Navigator.pop(ctx, a),
+                    ),
+                ],
+              ),
             ),
-          if (!_isServiceAd || controller.servicePriceType.value == 'FIXED')
-            Row(
+          ),
+    );
+    if (!mounted || action == null) return;
+    final target =
+        action.startsWith('Sarlavha')
+            ? c.titleController
+            : action.startsWith('Talab')
+            ? c.requirements
+            : c.contentController;
+    final limit = target == c.titleController ? 120 : 500;
+    final source =
+        [
+          c.titleController.text,
+          c.contentController.text,
+          c.requirements.text,
+        ].join('\n').trim();
+    if (source.isEmpty) {
+      Get.snackbar(
+        'AI yordamchi'.tr,
+        'Avval ish nomini yoki qisqa tavsifni yozing.'.tr,
+      );
+      return;
+    }
+    final kind = _selectedAdKind;
+    setState(() => _thinking = true);
+    try {
+      final response = await c.apiController.sendAiChat(
+        '$_jobFormTitle. $action. Faqat tayyor matnni qaytar, $limit belgidan oshmasin, yangi fakt qo‘shma.\n${source.characters.take(1200)}',
+      );
+      final row =
+          ((response['data'] ?? response)['messages'] as List).last as Map;
+      final text = row['content']?.toString().trim() ?? '';
+      if (row['role'] != 'assistant' ||
+          text.isEmpty ||
+          text.characters.length > limit) {
+        throw const FormatException();
+      }
+      if (!mounted ||
+          _step != 1 ||
+          kind != _selectedAdKind ||
+          funcController.barIndex.value != 2) {
+        return;
+      }
+      final apply = await showDialog<bool>(
+        context: context,
+        builder:
+            (ctx) => AlertDialog(
+              title: Text('AI taklifi'.tr),
+              content: SingleChildScrollView(child: SelectableText(text)),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text('Bekor qilish'.tr),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text('Matnni qo‘llash'.tr),
+                ),
+              ],
+            ),
+      );
+      if (mounted && apply == true) target.text = text;
+    } catch (_) {
+      if (mounted) {
+        Get.snackbar(
+          'AI yordamchi'.tr,
+          'Mos taklif olinmadi. Qayta urinib ko‘ring.'.tr,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _thinking = false);
+    }
+  }
+
+  void _submit() {
+    FocusScope.of(context).unfocus();
+    if (_formKey.currentState?.validate() != true ||
+        !controller.validateForm()) {
+      setState(
+        () =>
+            _reviewError =
+                controller.listingContent.length > 5000
+                    ? 'Tavsif va qo‘shimcha ma’lumotlar 5000 belgidan oshmasin.'
+                        .tr
+                    : 'Majburiy maydonlarni tekshiring.'.tr,
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToErrorField();
+      });
+      return;
+    }
+    setState(() => _reviewError = null);
+    controller.submitAd();
+  }
+
+  Widget _buildForm(BuildContext context) {
+    final c = controller;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final info = _kinds.firstWhere(
+      (k) => k.$1 == _selectedAdKind,
+      orElse: () => _kinds.first,
+    );
+    return ClipRRect(
+      borderRadius: _round,
+      child: Material(
+        color: dark ? const Color(0xff11243d) : const Color(0xfffbfcff),
+        child: SingleChildScrollView(
+          controller: _scrollController,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 30),
+          child: Form(
+            key: _formKey,
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: _buildTextField(
-                    context,
-                    controller.salaryFromController,
-                    'Dan'.tr,
-                    '50000',
-                    maxLines: 1,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: const [SalaryInputFormatter()],
-                    fieldKey: _salaryFromFieldKey,
-                    validator: _validatePriceFrom,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 12,
+                    horizontal: 6,
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _buildTextField(
-                    context,
-                    controller.salaryToController,
-                    'Gacha'.tr,
-                    '70000',
-                    maxLines: 1,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: const [SalaryInputFormatter()],
-                    fieldKey: _salaryToFieldKey,
-                    validator: _validatePriceTo,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors:
+                          dark
+                              ? [Colors.white10, Colors.white12]
+                              : [Colors.white, info.$5],
+                    ),
+                    borderRadius: BorderRadius.circular(16),
                   ),
-                ),
-              ],
-            ),
-          SizedBox(height: AppDimensions.paddingMedium),
-          if (_selectedAdKind == 'SERVICE') ...[
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final fieldWidth =
-                    constraints.maxWidth < 390
-                        ? constraints.maxWidth
-                        : (constraints.maxWidth - AppDimensions.paddingMedium) /
-                            2;
-                return Wrap(
-                  spacing: AppDimensions.paddingMedium,
-                  runSpacing: AppDimensions.paddingMedium,
-                  children: [
-                    SizedBox(
-                      width: fieldWidth,
-                      child: _buildTextField(
-                        context,
-                        controller.serviceRadiusController,
-                        'Xizmat masofasi (km)'.tr,
-                        'Masalan, 20'.tr,
-                        maxLines: 1,
-                        keyboardType: TextInputType.number,
-                        prefixIcon: LucideIcons.route,
-                      ),
-                    ),
-                    SizedBox(
-                      width: fieldWidth,
-                      child: _buildTextField(
-                        context,
-                        controller.serviceExperienceController,
-                        'Tajriba (yil)'.tr,
-                        'Masalan, 5'.tr,
-                        maxLines: 1,
-                        keyboardType: TextInputType.number,
-                        prefixIcon: LucideIcons.award,
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-            SizedBox(height: AppDimensions.paddingMedium),
-            _buildTextField(
-              context,
-              controller.serviceWorkHoursController,
-              'Ish vaqti'.tr,
-              'Masalan, 09:00–18:00'.tr,
-              maxLines: 1,
-              prefixIcon: LucideIcons.clock,
-            ),
-            SizedBox(height: AppDimensions.paddingMedium),
-          ],
-          _buildDropdownField<int>(
-            context,
-            '${'Kategoriya'.tr} *',
-            controller.categories,
-            controller.selectedCategory,
-            LucideIcons.briefcase,
-            (value) {
-              controller.selectedCategory.value = value;
-              if (value != AdPostingController.otherSpecialtyId) {
-                controller.otherSpecialtyController.clear();
-              }
-            },
-            validator:
-                (value) =>
-                    value == null ||
-                            (value == AdPostingController.otherSpecialtyId &&
-                                controller.otherSpecialtyController.text
-                                    .trim()
-                                    .isEmpty)
-                        ? 'Mutaxassislikni tanlang yoki kiriting'.tr
-                        : null,
-            isInt: true,
-            fieldKey: _categoryFieldKey,
-          ),
-          Obx(() {
-            if (!controller.isOtherSpecialtySelected) {
-              return const SizedBox.shrink();
-            }
-            return Padding(
-              padding: EdgeInsets.only(top: AppDimensions.paddingMedium),
-              child: _buildTextField(
-                context,
-                controller.otherSpecialtyController,
-                'Mutaxassislik nomini kiriting'.tr,
-                'Masalan, Konditsioner ustasi'.tr,
-                maxLines: 1,
-                validator:
-                    (value) =>
-                        value == null || value.trim().isEmpty
-                            ? 'Mutaxassislik nomini kiriting'.tr
-                            : null,
-                fieldKey: _otherSpecialtyFieldKey,
-                prefixIcon: LucideIcons.tag,
-              ),
-            );
-          }),
-          SizedBox(height: AppDimensions.paddingMedium),
-          _buildDropdownField<String>(
-            context,
-            '${'Viloyat'.tr} *',
-            controller.regions,
-            controller.selectedRegionId,
-            LucideIcons.map,
-            (value) {
-              controller.selectedRegionId.value = value;
-              if (value != null) {
-                controller.loadDistricts(int.parse(value));
-              } else {
-                controller.districts.value = [
-                  {'id': '0', 'name': 'Tanlang'.tr},
-                ];
-                controller.selectedDistrictId.value = null;
-              }
-            },
-            validator:
-                (value) => value == null ? 'Viloyat tanlanishi shart'.tr : null,
-            fieldKey: _regionFieldKey,
-          ),
-          SizedBox(height: AppDimensions.paddingMedium),
-          Obx(
-            () =>
-                controller.isLoadingDistricts.value
-                    ? SizedBox(
-                      height: AppDimensions.buttonHeight,
-                      child: Center(
-                        child: CircularProgressIndicator(
-                          color: AppColors.iconColor,
-                          strokeWidth: 2,
+                  child: Row(
+                    children: [
+                      _art(info.$4, 90),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _isServiceAd
+                                  ? 'Xizmat ma’lumotlari'.tr
+                                  : _jobFormTitle.tr,
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              _isServiceAd
+                                  ? 'Xizmatni tavsiflang'.tr
+                                  : info.$3.tr,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ],
                         ),
                       ),
-                    )
-                    : _buildDropdownField<String>(
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                if (_quickDraft)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 16),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.secondaryContainer,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Qoralamani tekshiring',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        const Text(
+                          'Maosh, vaqt va telefon raqamini tekshirib, bo‘sh maydonlarni to‘ldiring.',
+                        ),
+                        Obx(
+                          () => Wrap(
+                            spacing: 6,
+                            children: [
+                              if (c.selectedCategory.value == null)
+                                const Chip(label: Text('Kategoriya')),
+                              if (!_isRemoteAd &&
+                                  c.selectedDistrictId.value == null)
+                                const Chip(label: Text('Hudud')),
+                              if (!_isRemoteAd)
+                                const Chip(
+                                  label: Text('Xaritada joyni belgilang'),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                _buildTextField(
+                  context,
+                  controller.titleController,
+                  '${'E’lon sarlavhasi'.tr} *'.tr,
+                  _isServiceAd
+                      ? 'Masalan: Uy tozalash xizmati'.tr
+                      : _jobTitleHint.tr,
+                  maxLines: 1,
+                  keyboardType: TextInputType.text,
+                  validator:
+                      (value) =>
+                          value == null || value.trim().isEmpty
+                              ? 'Sarlavha kiritilishi shart'.tr
+                              : null,
+                  fieldKey: _titleFieldKey,
+                  prefixIcon:
+                      _isServiceAd
+                          ? LucideIcons.wrench
+                          : LucideIcons.briefcaseBusiness,
+                ),
+                SizedBox(height: AppDimensions.paddingMedium),
+
+                _buildDropdownField<int>(
+                  context,
+                  '${'Kategoriya'.tr} *',
+                  controller.categories,
+                  controller.selectedCategory,
+                  LucideIcons.briefcase,
+                  (value) {
+                    controller.selectedCategory.value = value;
+                    if (value != AdPostingController.otherSpecialtyId) {
+                      controller.otherSpecialtyController.clear();
+                    }
+                  },
+                  validator:
+                      (value) =>
+                          value == null ||
+                                  (value ==
+                                          AdPostingController
+                                              .otherSpecialtyId &&
+                                      controller.otherSpecialtyController.text
+                                          .trim()
+                                          .isEmpty)
+                              ? 'Mutaxassislikni tanlang yoki kiriting'.tr
+                              : null,
+                  isInt: true,
+                  fieldKey: _categoryFieldKey,
+                ),
+                Obx(() {
+                  if (!controller.isOtherSpecialtySelected) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: EdgeInsets.only(top: AppDimensions.paddingMedium),
+                    child: _buildTextField(
                       context,
-                      '${'Tuman'.tr} *',
-                      controller.districts,
-                      controller.selectedDistrictId,
-                      LucideIcons.mapPin,
-                      (value) => controller.selectedDistrictId.value = value,
+                      controller.otherSpecialtyController,
+                      'Mutaxassislik nomini kiriting'.tr,
+                      'Masalan, Konditsioner ustasi'.tr,
+                      maxLines: 1,
                       validator:
                           (value) =>
-                              value == null
-                                  ? 'Tuman tanlanishi shart'.tr
+                              value == null || value.trim().isEmpty
+                                  ? 'Mutaxassislik nomini kiriting'.tr
                                   : null,
-                      fieldKey: _districtFieldKey,
+                      fieldKey: _otherSpecialtyFieldKey,
+                      prefixIcon: LucideIcons.tag,
                     ),
-          ),
-          SizedBox(height: AppDimensions.paddingMedium),
-          _buildTextField(
-            context,
-            controller.locationTitleController,
-            'Manzil'.tr,
-            'Masalan: Office Building'.tr,
-            maxLines: 1,
-            keyboardType: TextInputType.text,
-            fieldKey: _locationTitleFieldKey,
-            textInputAction: TextInputAction.next,
-            prefixIcon: LucideIcons.mapPin,
-          ),
-          SizedBox(height: AppDimensions.paddingMedium),
-          if (!_isServiceAd)
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: Theme.of(context).colorScheme.outlineVariant,
+                  );
+                }),
+                SizedBox(height: AppDimensions.paddingMedium),
+
+                if (_isDailyAd) ...[
+                  _dailyDate(),
+                  const SizedBox(height: 14),
+                  _options('Ish muddati', [
+                    '1 kun',
+                    '2 kun',
+                    '3 kun',
+                    '4 kun',
+                    '5 kun',
+                    '1 hafta',
+                    '2 hafta',
+                  ]),
+                  _options('Ish turi', [
+                    'Kunlik ish',
+                    'Vaqtinchalik ish',
+                    'Loyiha asosida',
+                  ]),
+                ],
+                if (_isRemoteAd)
+                  _options('Ish turi', [
+                    'To‘liq masofaviy',
+                    'Qisman masofaviy',
+                    'Loyiha asosida',
+                    'Doimiy ish',
+                  ]),
+                _buildTextField(
+                  context,
+                  controller.contentController,
+                  _isServiceAd
+                      ? '${'Xizmat tavsifi'.tr} *'
+                      : '${'Ish tavsifi'.tr} *',
+                  _isServiceAd
+                      ? 'Xizmat mazmuni, shartlari va hududini yozing'.tr
+                      : _jobFormHelp.tr,
+                  maxLines: 4,
+                  keyboardType: TextInputType.multiline,
+                  validator:
+                      (value) =>
+                          value == null || value.trim().isEmpty
+                              ? 'Tavsif kiritilishi shart'.tr
+                              : null,
+                  fieldKey: _contentFieldKey,
+                  prefixIcon: LucideIcons.fileText,
                 ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AppSectionLabel(text: 'Ish turi va jadvali'),
-                  const SizedBox(height: 10),
+
+                if (!_isServiceAd) ...[
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: _thinking ? null : _ai,
+                      icon: const Icon(LucideIcons.sparkles, size: 18),
+                      label: Text(
+                        _thinking ? 'Tayyorlanmoqda…'.tr : 'AI yordamchi'.tr,
+                      ),
+                    ),
+                  ),
+                  _buildTextField(
+                    context,
+                    c.requirements,
+                    'Talablar'.tr,
+                    'Kerakli ko‘nikmalar va shartlar'.tr,
+                    maxLines: 2,
+                    keyboardType: TextInputType.multiline,
+                  ),
+                  const SizedBox(height: 14),
                   if (_selectedAdKind == 'JOB')
                     _buildDropdownJobType<String>(
                       context,
@@ -891,23 +1352,8 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                               value == null || value.isEmpty
                                   ? 'Ish turini tanlang'
                                   : null,
-                    )
-                  else
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        _isDailyAd
-                            ? LucideIcons.calendarDays
-                            : LucideIcons.laptop,
-                      ),
-                      title: Text(
-                        _isDailyAd
-                            ? 'Kunlik ish e’loni'.tr
-                            : 'Masofaviy ish e’loni'.tr,
-                      ),
                     ),
-                  if (_selectedAdKind != 'JOB') ...[
-                    const SizedBox(height: 12),
+                  if (_isDailyAd || _isRemoteAd)
                     _buildDropdownJobType<String>(
                       context,
                       'Ish jadvali'.tr,
@@ -917,223 +1363,373 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                       (value) =>
                           controller.selectedEmploymentType.value = value ?? '',
                     ),
+                  if (!_isRemoteAd) ...[
+                    const SizedBox(height: 16),
+                    _buildTextField(
+                      context,
+                      c.workHours,
+                      'Ish vaqti'.tr,
+                      '09:00 – 18:00',
+                      prefixIcon: LucideIcons.clock,
+                    ),
                   ],
+                  if (_isRemoteAd) ...[
+                    const SizedBox(height: 12),
+                    _options('Tajriba', [
+                      'Muhim emas',
+                      '1 yilgacha',
+                      '1–3 yil',
+                      '3 yildan ortiq',
+                    ]),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('Portfolio talab qilinadi'.tr),
+                      value: c.details['Portfolio'] == 'Talab qilinadi',
+                      onChanged:
+                          (v) =>
+                              c.details['Portfolio'] =
+                                  v ? 'Talab qilinadi' : 'Shart emas',
+                    ),
+                  ],
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Aniq summa kiritish'.tr),
+                    subtitle: Text(_fixed ? 'So‘m'.tr : 'Kelishiladi'.tr),
+                    value: _fixed,
+                    onChanged:
+                        (v) => setState(() {
+                          _fixed = v;
+                          if (!v) {
+                            c.salaryFromController.clear();
+                            c.salaryToController.clear();
+                          }
+                        }),
+                  ),
+                  if (_fixed)
+                    _options(
+                      'To‘lov davri',
+                      _isDailyAd
+                          ? ['Kunlik', 'Loyiha uchun']
+                          : ['Oylik', 'Kunlik', 'Soatlik', 'Loyiha uchun'],
+                    ),
                 ],
-              ),
-            ),
-          SizedBox(height: AppDimensions.paddingMedium),
-          _buildMapPicker(context),
-          SizedBox(height: AppDimensions.paddingMedium),
-          _buildTextField(
-            context,
-            controller.phoneNumberController,
-            '${'Telefon raqami'.tr} *',
-            '+998 99 534 03 13',
-            maxLines: 1,
-            keyboardType: TextInputType.phone,
-            inputFormatters: [phoneFormatter],
-            validator: _validatePhone,
-            fieldKey: _phoneFieldKey,
-            textInputAction: TextInputAction.next,
-            prefixIcon: LucideIcons.phone,
-          ),
-          SizedBox(height: AppDimensions.paddingMedium),
-          _buildTextField(
-            context,
-            controller.emailController,
-            'Email'.tr,
-            'torex.amaki@gmail.com',
-            maxLines: 1,
-            keyboardType: TextInputType.emailAddress,
-            fieldKey: _emailFieldKey,
-            validator: _validateEmail,
-            prefixIcon: LucideIcons.mail,
-          ),
-        ],
-      ),
-    ),
-  );
+                SizedBox(height: AppDimensions.paddingMedium),
+                if (_isServiceAd) ...[
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: controller.servicePriceType.value,
+                    decoration: InputDecoration(
+                      labelText: 'Narx turi'.tr,
+                      prefixIcon: const Icon(LucideIcons.wallet),
+                    ),
+                    items: [
+                      DropdownMenuItem(
+                        value: 'NEGOTIABLE',
+                        child: Text('Kelishiladi'.tr),
+                      ),
+                      DropdownMenuItem(
+                        value: 'FIXED',
+                        child: Text('Belgilangan narx'.tr),
+                      ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) {
+                        setState(
+                          () => controller.servicePriceType.value = value,
+                        );
+                      }
+                    },
+                  ),
+                  SizedBox(height: AppDimensions.paddingMedium),
+                ],
+                if (_isServiceAd
+                    ? controller.servicePriceType.value == 'FIXED'
+                    : _fixed)
+                  AppSectionLabel(
+                    text:
+                        _isServiceAd
+                            ? 'Narx oralig‘i'
+                            : _isRemoteAd || _isDailyAd
+                            ? 'To‘lov oralig‘i'
+                            : 'Oylik oralig‘i',
+                  ),
+                if (_isServiceAd
+                    ? controller.servicePriceType.value == 'FIXED'
+                    : _fixed)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _buildTextField(
+                          context,
+                          controller.salaryFromController,
+                          'Dan'.tr,
+                          '50000',
+                          maxLines: 1,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: const [SalaryInputFormatter()],
+                          fieldKey: _salaryFromFieldKey,
+                          validator: _validatePriceFrom,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _buildTextField(
+                          context,
+                          controller.salaryToController,
+                          'Gacha'.tr,
+                          '70000',
+                          maxLines: 1,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: const [SalaryInputFormatter()],
+                          fieldKey: _salaryToFieldKey,
+                          validator: _validatePriceTo,
+                        ),
+                      ),
+                    ],
+                  ),
+                SizedBox(height: AppDimensions.paddingMedium),
+                if (_selectedAdKind == 'SERVICE') ...[
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final fieldWidth =
+                          constraints.maxWidth < 390
+                              ? constraints.maxWidth
+                              : (constraints.maxWidth -
+                                      AppDimensions.paddingMedium) /
+                                  2;
+                      return Wrap(
+                        spacing: AppDimensions.paddingMedium,
+                        runSpacing: AppDimensions.paddingMedium,
+                        children: [
+                          SizedBox(
+                            width: fieldWidth,
+                            child: _buildTextField(
+                              context,
+                              controller.serviceRadiusController,
+                              'Xizmat masofasi (km)'.tr,
+                              'Masalan, 20'.tr,
+                              maxLines: 1,
+                              keyboardType: TextInputType.number,
+                              prefixIcon: LucideIcons.route,
+                            ),
+                          ),
+                          SizedBox(
+                            width: fieldWidth,
+                            child: _buildTextField(
+                              context,
+                              controller.serviceExperienceController,
+                              'Tajriba (yil)'.tr,
+                              'Masalan, 5'.tr,
+                              maxLines: 1,
+                              keyboardType: TextInputType.number,
+                              prefixIcon: LucideIcons.award,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                  SizedBox(height: AppDimensions.paddingMedium),
+                  _buildTextField(
+                    context,
+                    controller.serviceWorkHoursController,
+                    'Ish vaqti'.tr,
+                    'Masalan, 09:00–18:00'.tr,
+                    maxLines: 1,
+                    prefixIcon: LucideIcons.clock,
+                  ),
+                  SizedBox(height: AppDimensions.paddingMedium),
+                ],
 
-  Widget _buildWizardHeader(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            IconButton(
-              tooltip: 'Orqaga'.tr,
-              onPressed:
-                  () => setState(() {
-                    controller.isMapReady.value = false;
-                    _step = 0;
-                  }),
-              icon: const Icon(LucideIcons.arrowLeft),
-            ),
-            Expanded(
-              child: Text(
-                'Ma’lumotlarni to‘ldirish'.tr,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
+                if (!_isRemoteAd) ...[
+                  _buildDropdownField<String>(
+                    context,
+                    '${'Viloyat'.tr} *',
+                    controller.regions,
+                    controller.selectedRegionId,
+                    LucideIcons.map,
+                    (value) {
+                      controller.selectedRegionId.value = value;
+                      if (value != null) {
+                        controller.loadDistricts(int.parse(value));
+                      } else {
+                        controller.districts.value = [
+                          {'id': '0', 'name': 'Tanlang'.tr},
+                        ];
+                        controller.selectedDistrictId.value = null;
+                      }
+                    },
+                    validator:
+                        (value) =>
+                            value == null
+                                ? 'Viloyat tanlanishi shart'.tr
+                                : null,
+                    fieldKey: _regionFieldKey,
+                  ),
+                  SizedBox(height: AppDimensions.paddingMedium),
+                  Obx(
+                    () =>
+                        controller.isLoadingDistricts.value
+                            ? SizedBox(
+                              height: AppDimensions.buttonHeight,
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                  color: AppColors.iconColor,
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                            )
+                            : _buildDropdownField<String>(
+                              context,
+                              '${'Tuman'.tr} *',
+                              controller.districts,
+                              controller.selectedDistrictId,
+                              LucideIcons.mapPin,
+                              (value) =>
+                                  controller.selectedDistrictId.value = value,
+                              validator:
+                                  (value) =>
+                                      value == null
+                                          ? 'Tuman tanlanishi shart'.tr
+                                          : null,
+                              fieldKey: _districtFieldKey,
+                            ),
+                  ),
+                  SizedBox(height: AppDimensions.paddingMedium),
+                  _buildTextField(
+                    context,
+                    controller.locationTitleController,
+                    'Manzil'.tr,
+                    'Ko‘cha va uy raqami'.tr,
+                    maxLines: 1,
+                    keyboardType: TextInputType.text,
+                    fieldKey: _locationTitleFieldKey,
+                    textInputAction: TextInputAction.next,
+                    prefixIcon: LucideIcons.mapPin,
+                  ),
+                  SizedBox(height: AppDimensions.paddingMedium),
+
+                  _buildMapPicker(context),
+                  SizedBox(height: AppDimensions.paddingMedium),
+                ],
+                _buildTextField(
+                  context,
+                  controller.phoneNumberController,
+                  '${'Telefon raqami'.tr} *',
+                  '+998 99 534 03 13',
+                  maxLines: 1,
+                  keyboardType: TextInputType.phone,
+                  inputFormatters: [phoneFormatter],
+                  validator: _validatePhone,
+                  fieldKey: _phoneFieldKey,
+                  textInputAction: TextInputAction.next,
+                  prefixIcon: LucideIcons.phone,
                 ),
-              ),
+                SizedBox(height: AppDimensions.paddingMedium),
+
+                if (!_isRemoteAd)
+                  _buildTextField(
+                    context,
+                    controller.emailController,
+                    'Email'.tr,
+                    'email@example.com',
+                    maxLines: 1,
+                    keyboardType: TextInputType.emailAddress,
+                    fieldKey: _emailFieldKey,
+                    validator: _validateEmail,
+                    prefixIcon: LucideIcons.mail,
+                  ),
+
+                const SizedBox(height: 16),
+                _buildImagePicker(context),
+                const SizedBox(height: 20),
+                if (_reviewError != null || c.submissionError.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      _reviewError ?? c.submissionError.value,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(28),
+                    boxShadow: _shadow,
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xff097eef), Color(0xff043e96), _navy],
+                    ),
+                  ),
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 54),
+                    ),
+                    onPressed:
+                        _thinking || _savingDraft || c.isSubmitting.value
+                            ? null
+                            : _submit,
+                    icon: const Icon(LucideIcons.send),
+                    label: Text(
+                      c.isSubmitting.value
+                          ? 'Yuborilmoqda…'.tr
+                          : 'E’lonni joylash'.tr,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            Text(
-              '2 / 3',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: colors.primary,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(20),
-          child: const LinearProgressIndicator(value: 2 / 3, minHeight: 5),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Ma’lumotlarni to‘ldiring'.tr,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: colors.onSurface.withValues(alpha: .6),
           ),
         ),
-      ],
-    );
-  }
-
-  Widget _buildTypeSelection(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final types = <
-      ({
-        String id,
-        String title,
-        String subtitle,
-        IconData icon,
-        Color color,
-        bool enabled,
-      })
-    >[
-      (
-        id: 'JOB',
-        title: 'Ish e’loni',
-        subtitle: 'Doimiy yoki vaqtinchalik xodim qidiring',
-        icon: LucideIcons.briefcaseBusiness,
-        color: colors.primary,
-        enabled: true,
-      ),
-      (
-        id: 'DAILY',
-        title: 'Kunlik ish e’loni',
-        subtitle: '1–7 kunlik qisqa muddatli ishlar',
-        icon: LucideIcons.calendarDays,
-        color: const Color(0xFFE7A12B),
-        enabled: true,
-      ),
-      (
-        id: 'REMOTE',
-        title: 'Masofaviy ish',
-        subtitle: 'Uydan bajariladigan frilanser va onlayn ishlar',
-        icon: LucideIcons.laptop,
-        color: const Color(0xFF8056D9),
-        enabled: true,
-      ),
-      (
-        id: 'SERVICE',
-        title: 'Xizmat e’loni',
-        subtitle: 'Xizmatlarni taklif qilish',
-        icon: LucideIcons.wrench,
-        color: const Color(0xFF159B8C),
-        enabled: true,
-      ),
-      (
-        id: 'OTHER',
-        title: 'Boshqa e’lon',
-        subtitle: 'Boshqa turdagi e’lonlar',
-        icon: LucideIcons.ellipsis,
-        color: const Color(0xFF8056D9),
-        enabled: false,
-      ),
-    ];
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildProgress(context, 0),
-            const SizedBox(height: 22),
-            Text(
-              'Nima e’lon bermoqchisiz?'.tr,
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              'E’lon turini tanlang'.tr,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurface.withValues(alpha: .62),
-              ),
-            ),
-            const SizedBox(height: 18),
-            if (controller.hasSavedDraft) ...[
-              OutlinedButton.icon(
-                onPressed: _openingForm ? null : () => _openForm(restore: true),
-                icon: const Icon(LucideIcons.fileClock),
-                label: Text('Qoralamani davom ettirish'.tr),
-              ),
-              const SizedBox(height: 12),
-            ],
-            for (final item in types.where(
-              (item) =>
-                  item.id != 'SERVICE' || widget.initialPostType == 'SERVICE',
-            )) ...[
-              _AdTypeCard(
-                title: item.title.tr,
-                subtitle:
-                    item.enabled
-                        ? item.subtitle.tr
-                        : '${item.subtitle.tr} · ${'Hozircha mavjud emas'.tr}',
-                icon: item.icon,
-                tint: item.color,
-                selected: item.enabled && _selectedAdKind == item.id,
-                enabled: item.enabled,
-                onTap:
-                    item.enabled && !_openingForm
-                        ? () => setState(() => _selectedAdKind = item.id)
-                        : null,
-              ),
-              const SizedBox(height: 10),
-            ],
-          ],
-        ),
       ),
     );
   }
 
-  Future<void> _openForm({bool restore = false}) async {
+  Future<void> _openForm({bool restore = false, bool fresh = false}) async {
     if (_openingForm) return;
     setState(() => _openingForm = true);
     try {
-      if (controller.regions.isEmpty) await controller.loadRegions();
+      if (!_isRemoteAd && controller.regions.isEmpty) {
+        await controller.loadRegions();
+      }
+      if (!mounted) return;
       if (restore) {
-        final kind = await controller.restoreDraft();
+        final kind = await controller.restoreDraft(_selectedAdKind);
         if (kind == null) throw StateError('Draft missing');
         if (!mounted) return;
         _selectedAdKind = kind;
+        phoneFormatter.clear();
         final formatted = phoneFormatter.formatEditUpdate(
           TextEditingValue.empty,
-          TextEditingValue(text: controller.phoneNumberController.text),
+          TextEditingValue(
+            text: controller.phoneNumberController.text.replaceFirst(
+              RegExp(r'^\+?998\s*'),
+              '',
+            ),
+          ),
         );
         controller.phoneNumberController.value = formatted;
         _openedAdKind = kind;
       } else {
-        final sameKind = _openedAdKind == _selectedAdKind;
+        final sameKind = !fresh && _openedAdKind == _selectedAdKind;
         controller.selectedPostType.value = _isServiceAd ? 'SERVICE' : 'JOB';
         if (!sameKind) {
+          if (fresh || _openedAdKind != null) {
+            controller.resetFields();
+            phoneFormatter.clear();
+            controller.phoneNumberController.text = '+998 ';
+            _lastDraftSnapshot = null;
+          }
+          controller.setDetails(_selectedAdKind);
           controller.selectedJobType.value = switch (_selectedAdKind) {
             'SERVICE' => '',
             'DAILY' => 'DAILY',
@@ -1150,8 +1746,18 @@ class _AdPostingScreenState extends State<AdPostingScreen>
         }
       }
       if (mounted) {
+        controller.submissionError.value = '';
         setState(() {
           _reviewError = null;
+          if (controller.phoneNumberController.text.isEmpty) {
+            phoneFormatter.clear();
+            controller.phoneNumberController.text = '+998 ';
+          }
+          _fixed =
+              !_isServiceAd &&
+              (controller.salaryFromController.text.isNotEmpty ||
+                  controller.salaryToController.text.isNotEmpty);
+          _quickDraft = fresh;
           _step = 1;
         });
       }
@@ -1166,323 +1772,6 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     }
   }
 
-  Widget _buildProgress(BuildContext context, int current) {
-    final colors = Theme.of(context).colorScheme;
-    final titles = ['E’lon turi'.tr, 'Ma’lumotlar'.tr, 'Ko‘rib chiqish'.tr];
-    return Row(
-      children: [
-        for (var i = 0; i < titles.length; i++) ...[
-          Expanded(
-            child: Column(
-              children: [
-                Container(
-                  width: 28,
-                  height: 28,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color:
-                        i <= current
-                            ? colors.primary
-                            : colors.surfaceContainerHighest,
-                    shape: BoxShape.circle,
-                  ),
-                  child:
-                      i < current
-                          ? Icon(
-                            LucideIcons.check,
-                            size: 15,
-                            color: colors.onPrimary,
-                          )
-                          : Text(
-                            '${i + 1}',
-                            style: TextStyle(
-                              color:
-                                  i == current
-                                      ? colors.onPrimary
-                                      : colors.onSurface,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  titles[i],
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color:
-                        i <= current
-                            ? colors.primary
-                            : colors.onSurface.withValues(alpha: .5),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (i < titles.length - 1)
-            Expanded(
-              child: Container(
-                height: 2,
-                margin: const EdgeInsets.only(bottom: 18),
-                color: i < current ? colors.primary : colors.outlineVariant,
-              ),
-            ),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildReview(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final categoryName = controller.selectedSpecialtyName;
-    String? districtName;
-    for (final district in controller.districts) {
-      if (district['id'].toString() == controller.selectedDistrictId.value) {
-        districtName = district['name']?.toString();
-        break;
-      }
-    }
-    final salary =
-        _isServiceAd && controller.servicePriceType.value == 'NEGOTIABLE'
-            ? ''
-            : [
-              controller.salaryFromController.text,
-              controller.salaryToController.text,
-            ].where((value) => value.isNotEmpty).join(' – ');
-    final selectedJobLabel =
-        jobTypes
-            .where((item) => item['value'] == controller.selectedJobType.value)
-            .map((item) => item['title'])
-            .firstOrNull;
-    final selectedScheduleLabel =
-        employmentTypes
-            .where(
-              (item) =>
-                  item['value'] == controller.selectedEmploymentType.value,
-            )
-            .map((item) => item['title'])
-            .firstOrNull;
-    final qualityTips = <String>[
-      if (controller.titleController.text.trim().length < 15)
-        'Sarlavhani aniqroq yozing (kamida 15 belgi).',
-      if (controller.contentController.text.trim().length < 100)
-        'Vazifalar, talablar va sharoitlarni batafsil yozing.',
-      if (controller.selectedImage.value == null) 'E’longa mos surat qo‘shing.',
-      if (salary.isEmpty && !_isServiceAd) 'To‘lov yoki maoshni ko‘rsating.',
-    ];
-    return SafeArea(
-      child: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-              children: [
-                _buildProgress(context, 2),
-                const SizedBox(height: 22),
-                Text(
-                  'E’lonni ko‘rib chiqing'.tr,
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: theme.cardTheme.color ?? colors.surfaceContainer,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: colors.outlineVariant.withValues(alpha: .65),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (controller.selectedImage.value != null) ...[
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
-                          child: _selectedImageWidget(
-                            controller.selectedImage.value!,
-                            height: 150,
-                            width: double.infinity,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                      ],
-                      Row(
-                        children: [
-                          Icon(
-                            _isServiceAd
-                                ? LucideIcons.wrench
-                                : LucideIcons.briefcaseBusiness,
-                            color: colors.primary,
-                          ),
-                          const SizedBox(width: 9),
-                          Expanded(
-                            child: Text(
-                              controller.titleController.text,
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      if (categoryName != null)
-                        _ReviewLine(
-                          icon: LucideIcons.layers,
-                          text: categoryName,
-                        ),
-                      if (districtName != null)
-                        _ReviewLine(
-                          icon: LucideIcons.mapPin,
-                          text: districtName,
-                        ),
-                      if (!_isServiceAd && selectedJobLabel != null)
-                        _ReviewLine(
-                          icon: LucideIcons.briefcase,
-                          text: selectedJobLabel,
-                        ),
-                      if (!_isServiceAd &&
-                          controller.selectedEmploymentType.value.isNotEmpty &&
-                          selectedScheduleLabel != null)
-                        _ReviewLine(
-                          icon: LucideIcons.clock,
-                          text: selectedScheduleLabel,
-                        ),
-                      if (_isServiceAd &&
-                          controller.servicePriceType.value == 'NEGOTIABLE')
-                        const _ReviewLine(
-                          icon: LucideIcons.wallet,
-                          text: 'Narx kelishiladi',
-                        ),
-                      if (salary.isNotEmpty)
-                        _ReviewLine(
-                          icon: LucideIcons.banknote,
-                          text:
-                              '${_isServiceAd
-                                  ? 'Narx'
-                                  : _isRemoteAd || _isDailyAd
-                                  ? 'To‘lov'
-                                  : 'Oylik'}: $salary UZS',
-                        ),
-                      if (controller.phoneNumberController.text.isNotEmpty)
-                        _ReviewLine(
-                          icon: LucideIcons.phone,
-                          text: controller.phoneNumberController.text,
-                        ),
-                      if (_isServiceAd &&
-                          controller.serviceWorkHoursController.text
-                              .trim()
-                              .isNotEmpty)
-                        _ReviewLine(
-                          icon: LucideIcons.clock,
-                          text:
-                              controller.serviceWorkHoursController.text.trim(),
-                        ),
-                      const Divider(height: 24),
-                      Text(
-                        (_selectedAdKind == 'SERVICE'
-                                ? 'Xizmat haqida'
-                                : 'Talablar va ish sharoitlari')
-                            .tr,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        controller.contentController.text,
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'E’lon sifati',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          qualityTips.isEmpty
-                              ? 'E’lon ma’lumotlari yetarlicha to‘ldirilgan.'
-                              : 'Ko‘proq murojaat olish uchun:',
-                        ),
-                        ...qualityTips.map(
-                          (tip) => Padding(
-                            padding: const EdgeInsets.only(top: 5),
-                            child: Text('• $tip'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: Obx(
-              () => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (controller.submissionError.value.isNotEmpty) ...[
-                    Text(
-                      controller.submissionError.value,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  Row(
-                    children: [
-                      PremiumButton(
-                        kind: PremiumButtonKind.secondary,
-                        expand: false,
-                        onPressed:
-                            controller.isSubmitting.value
-                                ? null
-                                : () => setState(() => _step = 1),
-                        icon: LucideIcons.arrowLeft,
-                        label: 'Ortga'.tr,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: PremiumButton(
-                          label: 'E’lonni joylash'.tr,
-                          icon: LucideIcons.send,
-                          loading: controller.isSubmitting.value,
-                          onPressed:
-                              controller.isSubmitting.value
-                                  ? null
-                                  : controller.submitAd,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildDropdownJobType<T>(
     BuildContext context,
     String label,
@@ -1493,112 +1782,120 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     String? Function(T?)? validator,
     bool isInt = false,
     GlobalKey<FormFieldState>? fieldKey,
-  }) => DropdownButtonFormField2<T>(
-    key: fieldKey,
-    value: selectedValue.value,
-    isExpanded: true,
-    validator: validator,
-    decoration: InputDecoration(
-      prefixIcon: Icon(icon, size: 18),
-      labelText: label,
-    ),
-    dropdownStyleData: DropdownStyleData(
-      maxHeight: 240,
-      decoration: BoxDecoration(
-        color:
-            Theme.of(context).cardTheme.color ??
-            Theme.of(context).colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(14),
+  }) => _label(
+    context,
+    label,
+    DropdownButtonFormField2<T>(
+      key: fieldKey,
+      value: selectedValue.value,
+      isExpanded: true,
+      validator: validator,
+      decoration: InputDecoration(
+        prefixIcon: Icon(icon, size: 18),
+        isDense: true,
+        filled: true,
+        fillColor:
+            Theme.of(context).brightness == Brightness.light
+                ? Colors.white
+                : const Color(0xff1c3452),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0x446c99ca)),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          vertical: 14,
+          horizontal: 14,
+        ),
       ),
-      offset: const Offset(0, -6),
-    ),
-    iconStyleData: IconStyleData(
-      icon: Icon(
-        LucideIcons.chevronDown,
-        size: 18,
-        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
+      dropdownStyleData: DropdownStyleData(
+        maxHeight: 240,
+        decoration: BoxDecoration(
+          color:
+              Theme.of(context).cardTheme.color ??
+              Theme.of(context).colorScheme.surfaceContainer,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        offset: const Offset(0, -6),
       ),
-    ),
-    style: Theme.of(context).textTheme.bodyMedium,
-    items:
-        items
-            .map(
-              (item) => DropdownMenuItem<T>(
-                value: isInt ? item['id'] as T : item['value'] as T,
-                child: Text(
-                  item['title'] ?? item['name'] ?? 'Noma’lum'.tr,
-                  overflow: TextOverflow.ellipsis,
+      iconStyleData: IconStyleData(
+        icon: Icon(
+          LucideIcons.chevronDown,
+          size: 18,
+          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
+        ),
+      ),
+      style: Theme.of(context).textTheme.bodyMedium,
+      items:
+          items
+              .map(
+                (item) => DropdownMenuItem<T>(
+                  value: isInt ? item['id'] as T : item['value'] as T,
+                  child: Text(
+                    item['title'] ?? item['name'] ?? 'Noma’lum'.tr,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-            )
-            .toList(),
-    onChanged: onChanged,
-    hint: Text(
-      'Tanlang'.tr,
-      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.42),
+              )
+              .toList(),
+      onChanged: onChanged,
+      hint: Text(
+        'Tanlang'.tr,
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+          color: Theme.of(
+            context,
+          ).colorScheme.onSurface.withValues(alpha: 0.42),
+        ),
       ),
     ),
   );
 
   /// Surat tanlash. Surat qoʻyilmaganda — konturli boʻsh maydon.
+
   Widget _buildImagePicker(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final radius = BorderRadius.circular(AppTheme.radiusCard);
-
-    return Obx(() {
-      final image = controller.selectedImage.value;
-
-      return Material(
-        color: theme.cardTheme.color ?? colors.surfaceContainer,
-        borderRadius: radius,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: controller.pickImage,
-          child: Container(
-            height: 210,
-            width: double.infinity,
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              border: Border.all(
-                color:
-                    image != null
-                        ? colors.primary.withValues(alpha: 0.35)
-                        : colors.onSurface.withValues(alpha: 0.12),
-                width: image != null ? 1.4 : 1.2,
+    final image = controller.selectedImage.value;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
+      children: [
+        if (image != null)
+          Stack(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: _selectedImageWidget(
+                  image,
+                  width: 100,
+                  height: 92,
+                  fit: BoxFit.cover,
+                ),
               ),
+              Positioned(
+                top: 0,
+                right: 0,
+                child: IconButton.filled(
+                  tooltip: 'Rasmni olib tashlash'.tr,
+                  onPressed: () => controller.selectedImage.value = null,
+                  icon: const Icon(Icons.close, size: 18),
+                ),
+              ),
+            ],
+          ),
+        OutlinedButton.icon(
+          onPressed: controller.pickImage,
+          icon: const Icon(LucideIcons.imagePlus),
+          label: Text(
+            image == null ? 'Rasm qo‘shish (ixtiyoriy)'.tr : 'Almashtirish'.tr,
+          ),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 72),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
             ),
-            child:
-                image == null
-                    ? Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 52,
-                          height: 52,
-                          decoration: BoxDecoration(
-                            color: colors.primary.withValues(alpha: 0.12),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            LucideIcons.imagePlus,
-                            size: 23,
-                            color: colors.primary,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Surat yuklash'.tr,
-                          style: theme.textTheme.titleSmall,
-                        ),
-                      ],
-                    )
-                    : _selectedImageWidget(image, fit: BoxFit.cover),
           ),
         ),
-      );
-    });
+      ],
+    );
   }
 
   Widget _selectedImageWidget(
@@ -1811,6 +2108,47 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     );
   }
 
+  Widget _label(BuildContext context, String label, Widget child) {
+    final required = label.endsWith(' *');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (!required)
+          Text(
+            label,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+          )
+        else
+          Text.rich(
+            TextSpan(
+              text: label.substring(0, label.length - 2),
+              children: [
+                const TextSpan(
+                  text: ' *',
+                  style: TextStyle(color: Color(0xffed3131)),
+                ),
+              ],
+            ),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+          ),
+        const SizedBox(height: 6),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            boxShadow: const [
+              BoxShadow(
+                blurRadius: 7,
+                offset: Offset(0, 3),
+                color: Color(0x110047a3),
+              ),
+            ],
+          ),
+          child: child,
+        ),
+      ],
+    );
+  }
+
   Widget _buildTextField(
     BuildContext context,
     TextEditingController controller,
@@ -1824,29 +2162,48 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     TextInputAction? textInputAction,
     IconData? prefixIcon,
     // Bezak mavzudagi `inputDecorationTheme` dan keladi.
-  }) => TextFormField(
-    key: fieldKey,
-    controller: controller,
-    maxLines: maxLines,
-    maxLength:
-        keyboardType == TextInputType.phone
-            ? 25
-            : keyboardType == TextInputType.emailAddress
-            ? 254
-            : keyboardType == TextInputType.number
-            ? 20
-            : maxLines > 1
-            ? 5000
-            : 120,
-    keyboardType: keyboardType,
-    inputFormatters: inputFormatters,
-    style: Theme.of(context).textTheme.bodyMedium,
-    validator: validator,
-    textInputAction: textInputAction,
-    decoration: InputDecoration(
-      labelText: label,
-      hintText: hint,
-      prefixIcon: prefixIcon == null ? null : Icon(prefixIcon, size: 19),
+  }) => _label(
+    context,
+    label,
+    TextFormField(
+      key: fieldKey,
+      controller: controller,
+      maxLines: maxLines,
+      maxLength:
+          keyboardType == TextInputType.phone
+              ? 25
+              : keyboardType == TextInputType.emailAddress
+              ? 254
+              : keyboardType == TextInputType.number
+              ? 20
+              : maxLines > 1
+              ? (controller.text.length > 500 ? 5000 : 500)
+              : 120,
+      keyboardType: keyboardType,
+      inputFormatters: inputFormatters,
+      style: Theme.of(context).textTheme.bodyMedium,
+      validator: validator,
+      textInputAction: textInputAction,
+      decoration: InputDecoration(
+        counterText: maxLines == 1 ? '' : null,
+        errorMaxLines: 3,
+        isDense: true,
+        filled: true,
+        fillColor:
+            Theme.of(context).brightness == Brightness.light
+                ? Colors.white
+                : const Color(0xff1c3452),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0x446c99ca)),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          vertical: 14,
+          horizontal: 14,
+        ),
+        hintText: hint,
+        prefixIcon: prefixIcon == null ? null : Icon(prefixIcon, size: 19),
+      ),
     ),
   );
 
@@ -1860,89 +2217,72 @@ class _AdPostingScreenState extends State<AdPostingScreen>
     String? Function(T?)? validator,
     bool isInt = false,
     GlobalKey<FormFieldState>? fieldKey,
-  }) => DropdownButtonFormField2<T>(
-    key: fieldKey,
-    value: selectedValue.value,
-    isExpanded: true,
-    validator: validator,
-    decoration: InputDecoration(
-      prefixIcon: Icon(icon, size: 18),
-      labelText: label,
-    ),
-    dropdownStyleData: DropdownStyleData(
-      maxHeight: 240,
-      decoration: BoxDecoration(
-        color:
-            Theme.of(context).cardTheme.color ??
-            Theme.of(context).colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(14),
+  }) => _label(
+    context,
+    label,
+    DropdownButtonFormField2<T>(
+      key: fieldKey,
+      value: selectedValue.value,
+      isExpanded: true,
+      validator: validator,
+      decoration: InputDecoration(
+        prefixIcon: Icon(icon, size: 18),
+        isDense: true,
+        filled: true,
+        fillColor:
+            Theme.of(context).brightness == Brightness.light
+                ? Colors.white
+                : const Color(0xff1c3452),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0x446c99ca)),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          vertical: 14,
+          horizontal: 14,
+        ),
       ),
-      offset: const Offset(0, -6),
-    ),
-    iconStyleData: IconStyleData(
-      icon: Icon(
-        LucideIcons.chevronDown,
-        size: 18,
-        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
+      dropdownStyleData: DropdownStyleData(
+        maxHeight: 240,
+        decoration: BoxDecoration(
+          color:
+              Theme.of(context).cardTheme.color ??
+              Theme.of(context).colorScheme.surfaceContainer,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        offset: const Offset(0, -6),
       ),
-    ),
-    style: Theme.of(context).textTheme.bodyMedium,
-    items:
-        items.map((item) {
-          return DropdownMenuItem<T>(
-            value:
-                (item['id'] != null)
-                    ? (isInt ? item['id'] as T : item['id'].toString() as T)
-                    : item['value']
-                        as T, // Bu qator o'zgardi: id mavjud bo'lsa, to'g'ri tipga o'tkazamiz
-            child: Text(
-              item['title'] ?? item['name'] ?? 'Noma’lum'.tr,
-              overflow: TextOverflow.ellipsis,
-            ),
-          );
-        }).toList(),
-    onChanged: onChanged,
-    hint: Text(
-      'Tanlang'.tr,
-      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.42),
+      iconStyleData: IconStyleData(
+        icon: Icon(
+          LucideIcons.chevronDown,
+          size: 18,
+          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
+        ),
       ),
-    ),
-  );
-
-  /// Formani tekshirib, e’lonni ko‘rib chiqish bosqichiga o‘tkazadi.
-  ///
-  /// Ilgari qizil edi — qizil ilovada xato va oʻchirish uchun ishlatiladi.
-  /// Asosiy harakat uchun brend rangi toʻgʻriroq.
-  Widget _buildSubmitButton(BuildContext context) => Obx(
-    () => PremiumButton(
-      label: 'Ko‘rib chiqish'.tr,
-      icon: LucideIcons.arrowRight,
-      loading: controller.isSubmitting.value,
-      onPressed:
-          controller.isSubmitting.value
-              ? null
-              : () {
-                FocusScope.of(context).unfocus();
-                if (_formKey.currentState?.validate() == true) {
-                  controller.isMapReady.value = false;
-                  setState(() => _step = 2);
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (_scrollController.hasClients) {
-                      _scrollController.jumpTo(0);
-                    }
-                  });
-                } else {
-                  setState(() {
-                    _reviewError =
-                        'Belgilanmagan yoki noto‘g‘ri maydonlarni tekshiring.'
-                            .tr;
-                  });
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) _scrollToErrorField();
-                  });
-                }
-              },
+      style: Theme.of(context).textTheme.bodyMedium,
+      items:
+          items.map((item) {
+            return DropdownMenuItem<T>(
+              value:
+                  (item['id'] != null)
+                      ? (isInt ? item['id'] as T : item['id'].toString() as T)
+                      : item['value']
+                          as T, // Bu qator o'zgardi: id mavjud bo'lsa, to'g'ri tipga o'tkazamiz
+              child: Text(
+                item['title'] ?? item['name'] ?? 'Noma’lum'.tr,
+                overflow: TextOverflow.ellipsis,
+              ),
+            );
+          }).toList(),
+      onChanged: onChanged,
+      hint: Text(
+        'Tanlang'.tr,
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+          color: Theme.of(
+            context,
+          ).colorScheme.onSurface.withValues(alpha: 0.42),
+        ),
+      ),
     ),
   );
 }
@@ -2006,4 +2346,32 @@ class _MapControlState extends State<_MapControl> {
     }
     return button;
   }
+}
+
+class _PostWaves extends CustomPainter {
+  const _PostWaves();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height * .42;
+    final path =
+        Path()
+          ..moveTo(0, h)
+          ..cubicTo(w * .2, h - 65, w * .35, h + 55, w * .6, h)
+          ..quadraticBezierTo(w * .82, h - 44, w, h - 9)
+          ..lineTo(w, h + 56)
+          ..lineTo(0, h + 56)
+          ..close();
+    canvas.drawPath(
+      path,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x665484ff), Color(0x0003234d)],
+        ).createShader(Rect.fromLTWH(0, h - 35, w, 85)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PostWaves oldDelegate) => false;
 }

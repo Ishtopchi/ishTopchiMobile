@@ -23,8 +23,8 @@ class MeStatsData {
   MeStatsData({this.postcount, this.totalViews});
 
   MeStatsData.fromJson(Map<String, dynamic> json) {
-    postcount = json['postcount'];
-    totalViews = json['totalviews'];
+    postcount = (json['postcount'] ?? json['postCount'])?.toString();
+    totalViews = (json['totalviews'] ?? json['totalViews'])?.toString();
   }
 
   Map<String, dynamic> toJson() {

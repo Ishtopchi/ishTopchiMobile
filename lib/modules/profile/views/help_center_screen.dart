@@ -1,3 +1,5 @@
+import 'support_screen.dart';
+import 'account_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -21,6 +23,8 @@ class HelpCenterScreen extends StatefulWidget {
 class HelpCenterScreenState extends State<HelpCenterScreen> {
   final ProfileController profileController = Get.find<ProfileController>();
 
+  String query = '';
+
   /// Savol-javoblar.
   late final List<({String question, String answer})> _faq = [
     (
@@ -30,9 +34,27 @@ class HelpCenterScreenState extends State<HelpCenterScreen> {
               .tr,
     ),
     (
-      question: 'Parolni qanday tiklayman?'.tr,
+      question: 'Ish e’loni qanday joylanadi?'.tr,
       answer:
-          'Siz "Parolni unutdingizmi?" havolasini ishlatib parolni tiklashingiz mumkin.'
+          'Pastdagi + tugmasini bosing, ish turini tanlang va e’lon ma’lumotlarini kiriting.'
+              .tr,
+    ),
+    (
+      question: 'Xizmatni qayerdan qo‘shaman?'.tr,
+      answer:
+          'Profil → Xizmatlarim orqali ikkita xizmatgacha qo‘shishingiz mumkin.'
+              .tr,
+    ),
+    (
+      question: 'Rezyumeni keyinroq to‘ldirsam bo‘ladimi?'.tr,
+      answer:
+          'Yangi rezyumeni qurilmada qoralama sifatida saqlang. Qayta ochganda uni tiklashni tanlang.'
+              .tr,
+    ),
+    (
+      question: 'Chatda shaxsiy ma’lumotlarni qanday yashiraman?'.tr,
+      answer:
+          'Profil → Xavfsizlik bo‘limida kengaytirilgan profilni o‘chiring. Bu email, tug‘ilgan sana va jinsga tegishli.'
               .tr,
     ),
     (
@@ -74,8 +96,8 @@ class HelpCenterScreenState extends State<HelpCenterScreen> {
     (
       icon: LucideIcons.send,
       title: 'Telegram'.tr,
-      value: '@Ishtopchi_uz',
-      url: 'https://t.me/Ishtopchi_uz',
+      value: '@IshtopchiSupport',
+      url: 'https://t.me/IshtopchiSupport',
     ),
   ];
 
@@ -83,19 +105,41 @@ class HelpCenterScreenState extends State<HelpCenterScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    bool matches(({String question, String answer}) item) =>
+        '${item.question} ${item.answer}'.toLowerCase().contains(query);
     var step = 0;
 
-    return AppScreen(
+    return AccountPage(
       title: 'Yordam markazi'.tr,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
-          AppReveal(delay: AppReveal.step(step++), child: _buildWelcome()),
+          AccountHero(
+            Icons.headset_mic_outlined,
+            'Qanday yordam bera olamiz?'.tr,
+            'Savolingizga javob toping yoki bizga yozing.'.tr,
+          ),
+          FilledButton.icon(
+            onPressed: () => Get.to(() => const SupportScreen()),
+            icon: const Icon(Icons.chat_outlined),
+            label: Text('Yordamga murojaat qilish'.tr),
+          ),
           const SizedBox(height: 20),
           AppSectionLabel(text: 'Tez-tez so‘raladigan savollar'.tr),
-          for (final item in _faq)
+          TextField(
+            onChanged:
+                (value) => setState(() => query = value.toLowerCase().trim()),
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: 'Savolni qidiring'.tr,
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (!_faq.any(matches)) Text('Mos natija topilmadi'.tr),
+          for (final item in _faq.where(matches))
             AppReveal(
               delay: AppReveal.step(step++),
+              key: ValueKey(item.question),
               child: _FaqTile(question: item.question, answer: item.answer),
             ),
           const SizedBox(height: 16),
@@ -130,54 +174,6 @@ class HelpCenterScreenState extends State<HelpCenterScreen> {
             style: theme.textTheme.bodySmall?.copyWith(
               fontSize: 12,
               color: colors.onSurface.withValues(alpha: 0.45),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildWelcome() {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colors.primary.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
-        border: Border.all(
-          color: colors.primary.withValues(alpha: 0.18),
-          width: 1,
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Hero(
-            tag: 'help-icon',
-            child: Icon(
-              LucideIcons.circleHelp,
-              color: colors.primary,
-              size: 22,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Xush kelibsiz!'.tr, style: theme.textTheme.titleMedium),
-                const SizedBox(height: 6),
-                Text(
-                  'Bu yerda siz ilova bilan ishlash bo‘yicha yordam topasiz. Savollaringiz uchun biz bilan bog‘laning.'
-                      .tr,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontSize: 12.5,
-                    color: colors.onSurface.withValues(alpha: 0.65),
-                  ),
-                ),
-              ],
             ),
           ),
         ],

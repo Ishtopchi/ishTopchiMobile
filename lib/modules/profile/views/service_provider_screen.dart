@@ -1,3 +1,5 @@
+import '../../ai/quick_assist.dart';
+import 'account_ui.dart';
 import 'package:flutter/material.dart';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
@@ -12,7 +14,8 @@ import '../../../common/widgets/premium_components.dart';
 import '../../../config/theme/app_colors.dart';
 
 class ServiceProviderScreen extends StatefulWidget {
-  const ServiceProviderScreen({super.key});
+  const ServiceProviderScreen({super.key, this.openOrders = false});
+  final bool openOrders;
 
   @override
   State<ServiceProviderScreen> createState() => _ServiceProviderScreenState();
@@ -46,6 +49,7 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
   bool availabilityUpdating = false;
   bool addingService = false;
   bool showServiceForm = false;
+  int orderFilter = 0;
   int? editingServiceId;
   bool hasSavedProfile = false;
   bool authenticationRequired = false;
@@ -111,6 +115,11 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       authenticationRequired = false;
     });
     try {
+      if (widget.openOrders) {
+        orders = await api.fetchMyServiceOrders();
+        if (mounted) setState(() => loading = false);
+        return;
+      }
       regions = await api.fetchRegions();
       final data = await api.fetchServiceProviderProfile();
       if (!mounted) return;
@@ -131,10 +140,11 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     } catch (e) {
       error = _errorMessage(e, 'Xizmat profili ma’lumotlarini olib bo‘lmadi.');
     }
-    if (mounted)
+    if (mounted) {
       setState(() {
         loading = false;
       });
+    }
   }
 
   Future<void> _selectServiceRegion(int? id, {int? districtId}) async {
@@ -157,16 +167,18 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     if (image == null) return;
     final bytes = await image.readAsBytes();
     if (bytes.length > 5 * 1024 * 1024) {
-      if (mounted)
+      if (mounted) {
         setState(() => error = 'Ish namunasi 5 MB dan kichik bo‘lsin.');
+      }
       return;
     }
-    if (mounted)
+    if (mounted) {
       setState(() {
         workSample = image;
         workSamplePreview = bytes;
         existingWorkSampleUrl = null;
       });
+    }
   }
 
   Future<void> _reauthenticate() async {
@@ -226,8 +238,9 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
 
   Future<void> _addServiceListing() async {
     if (addingService ||
-        (editingServiceId == null && serviceListings.length >= 2))
+        (editingServiceId == null && serviceListings.length >= 2)) {
       return;
+    }
     final name = serviceName.text.trim();
     if (name.isEmpty) {
       setState(() => error = 'Xizmat nomini kiriting.');
@@ -420,10 +433,11 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
         successMessage = 'Xizmat holati saqlandi.';
       });
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => error = _errorMessage(e, 'Xizmat holatini saqlab bo‘lmadi.'),
         );
+      }
     } finally {
       if (mounted) setState(() => availabilityUpdating = false);
     }
@@ -458,10 +472,11 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       await _load();
       if (mounted) setState(() => successMessage = 'Xizmat o‘chirildi.');
     } catch (exception) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => error = _errorMessage(exception, 'Xizmatni o‘chirib bo‘lmadi.'),
         );
+      }
     }
   }
 
@@ -583,8 +598,16 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final enabled = ApiController.serviceApiEnabled;
+    final visibleOrders =
+        orders.where((o) {
+          final closed = const {'COMPLETED', 'CANCELLED'}.contains(o['status']);
+          return orderFilter == 0 || (orderFilter == 1 ? !closed : closed);
+        }).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('Xizmat profilim')),
+      appBar: accountBar(
+        context,
+        widget.openOrders ? 'Buyurtmalarim' : 'Xizmatlarim',
+      ),
       body:
           loading
               ? const PremiumLoadingState(label: 'Xizmatlar yuklanmoqda')
@@ -610,346 +633,454 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
                           label: const Text('Qayta kirish'),
                         ),
                       ),
-                    PremiumProfileCard(
-                      name:
-                          '${func.userMe.value.data?.firstName ?? ''} ${func.userMe.value.data?.lastName ?? ''}'
-                                  .trim()
-                                  .isEmpty
-                              ? 'Xizmat ko‘rsatuvchi'
-                              : '${func.userMe.value.data?.firstName ?? ''} ${func.userMe.value.data?.lastName ?? ''}'
-                                  .trim(),
-                      subtitle:
-                          profileSaved
-                              ? '${profile?['specialty'] ?? specialty.text}'
-                              : 'Xizmat profilini to‘ldiring',
-                      avatar: CircleAvatar(
-                        backgroundColor: AppColors.primaryNavy.withValues(
-                          alpha: .12,
-                        ),
-                        child: const Icon(
-                          LucideIcons.userRound,
-                          color: AppColors.primaryNavy,
-                        ),
+                    if (widget.openOrders)
+                      const AccountHero(
+                        Icons.receipt_long_outlined,
+                        'Buyurtmalarim',
+                        'Jarayonni kuzating va buyurtmalarni boshqaring.',
                       ),
-                      trailing:
-                          func.userMe.value.data?.verified == true
-                              ? const Icon(
-                                LucideIcons.badgeCheck,
-                                color: AppColors.accentBlue,
-                              )
-                              : null,
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        _sectionTitle('Xizmatlarim'),
-                        const Spacer(),
-                        Text('${serviceListings.length} / 2'),
-                      ],
-                    ),
-                    for (final listing in serviceListings)
-                      _serviceSwitch(listing, enabled),
-                    if (serviceListings.isEmpty && !showServiceForm)
-                      const PremiumEmptyState(
-                        title: 'Hali xizmat qo‘shilmagan',
-                        description:
-                            'Xizmat profilini to‘ldirib, birinchi xizmatingizni qo‘shing.',
-                        icon: LucideIcons.wrench,
+                    if (!widget.openOrders) ...[
+                      const AccountHero(
+                        Icons.handyman_outlined,
+                        'Xizmatlarim',
+                        'Xizmatlaringizni joylashtiring va mijoz toping.',
                       ),
-                    if (!showServiceForm && serviceListings.length < 2)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: OutlinedButton.icon(
-                          onPressed:
-                              enabled
-                                  ? () {
-                                    final initialRegionId =
-                                        func
-                                            .userMe
-                                            .value
-                                            .data
-                                            ?.district
-                                            ?.region
-                                            ?.id;
-                                    final initialDistrictId =
-                                        func.userMe.value.data?.district?.id;
-                                    setState(() {
-                                      editingServiceId = null;
-                                      serviceName.clear();
-                                      serviceScope = 'DISTRICT';
-                                      serviceRegionId = initialRegionId;
-                                      serviceDistrictId = initialDistrictId;
-                                      showServiceForm = true;
-                                    });
-                                    if (initialRegionId != null) {
-                                      _selectServiceRegion(
-                                        initialRegionId,
-                                        districtId: initialDistrictId,
-                                      );
-                                    }
-                                  }
-                                  : null,
-                          icon: const Icon(LucideIcons.plus),
-                          label: const Text('Xizmat qo‘shish'),
-                        ),
-                      ),
-                    if (showServiceForm) ...[
-                      const SizedBox(height: 18),
-                      _sectionTitle(
-                        editingServiceId == null
-                            ? 'Yangi xizmat'
-                            : 'Xizmatni tahrirlash',
-                      ),
-                      TextField(
-                        controller: serviceName,
-                        maxLength: 80,
-                        enabled: enabled && !addingService,
-                        decoration: const InputDecoration(
-                          labelText: 'Xizmat nomi',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: contactPhone,
-                        enabled: enabled && !addingService,
-                        keyboardType: TextInputType.phone,
-                        maxLength: 20,
-                        decoration: const InputDecoration(
-                          labelText: 'Aloqa telefon raqami',
-                          prefixIcon: Icon(LucideIcons.phone),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      DropdownButtonFormField<String>(
-                        value: servicePriceType,
-                        decoration: const InputDecoration(
-                          labelText: 'Narx turi',
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'NEGOTIABLE',
-                            child: Text('Narx kelishiladi'),
+                      PremiumProfileCard(
+                        name:
+                            '${func.userMe.value.data?.firstName ?? ''} ${func.userMe.value.data?.lastName ?? ''}'
+                                    .trim()
+                                    .isEmpty
+                                ? 'Xizmat ko‘rsatuvchi'
+                                : '${func.userMe.value.data?.firstName ?? ''} ${func.userMe.value.data?.lastName ?? ''}'
+                                    .trim(),
+                        subtitle:
+                            profileSaved
+                                ? '${profile?['specialty'] ?? specialty.text}'
+                                : 'Xizmat profilini to‘ldiring',
+                        avatar: CircleAvatar(
+                          backgroundColor: AppColors.primaryNavy.withValues(
+                            alpha: .12,
                           ),
-                          DropdownMenuItem(
-                            value: 'FIXED',
-                            child: Text('Belgilangan narx'),
+                          child: const Icon(
+                            LucideIcons.userRound,
+                            color: AppColors.primaryNavy,
                           ),
-                        ],
-                        onChanged:
-                            enabled
-                                ? (value) => setState(
-                                  () =>
-                                      servicePriceType = value ?? 'NEGOTIABLE',
+                        ),
+                        trailing:
+                            func.userMe.value.data?.verified == true
+                                ? const Icon(
+                                  LucideIcons.badgeCheck,
+                                  color: AppColors.accentBlue,
                                 )
                                 : null,
                       ),
-                      if (servicePriceType == 'FIXED') ...[
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: servicePrice,
-                          enabled: enabled && !addingService,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Xizmat narxi (UZS)',
-                            prefixIcon: Icon(LucideIcons.wallet),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: workHours,
-                        enabled: enabled && !addingService,
-                        maxLength: 120,
-                        decoration: const InputDecoration(
-                          labelText: 'Ish vaqti (ixtiyoriy)',
-                          hintText: 'Masalan, 09:00–18:00',
-                          prefixIcon: Icon(LucideIcons.clock),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: specialty,
-                        enabled: enabled,
-                        maxLength: 120,
-                        decoration: const InputDecoration(
-                          labelText: 'Mutaxassislik',
-                          hintText: 'Masalan, santexnik',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: bio,
-                        enabled: enabled,
-                        maxLines: 4,
-                        maxLength: 3000,
-                        decoration: const InputDecoration(
-                          labelText: 'O‘zingiz haqingizda',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: years,
-                        enabled: enabled,
-                        keyboardType: TextInputType.number,
-                        maxLength: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'Tajriba (yil)',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      DropdownButtonFormField<String>(
-                        value: serviceScope,
-                        decoration: const InputDecoration(
-                          labelText: 'Xizmat hududi',
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'COUNTRY',
-                            child: Text('Butun O‘zbekiston'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'REGION',
-                            child: Text('Butun viloyat bo‘ylab'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'DISTRICT',
-                            child: Text('Shahar yoki tuman'),
-                          ),
-                        ],
-                        onChanged:
-                            (value) => setState(
-                              () => serviceScope = value ?? 'DISTRICT',
-                            ),
-                      ),
-                      if (serviceScope != 'COUNTRY') ...[
-                        const SizedBox(height: 10),
-                        DropdownButtonFormField<int>(
-                          value: serviceRegionId,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Viloyat',
-                          ),
-                          items:
-                              regions
-                                  .map(
-                                    (r) => DropdownMenuItem<int>(
-                                      value: r['id'] as int,
-                                      child: Text(
-                                        '${r['name']}',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                          onChanged: _selectServiceRegion,
-                        ),
-                      ],
-                      if (serviceScope == 'DISTRICT') ...[
-                        const SizedBox(height: 10),
-                        DropdownButtonFormField<int>(
-                          value: serviceDistrictId,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Shahar yoki tuman',
-                          ),
-                          items:
-                              districts
-                                  .map(
-                                    (d) => DropdownMenuItem<int>(
-                                      value: d['id'] as int,
-                                      child: Text(
-                                        '${d['name']}',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                          onChanged:
-                              (id) => setState(() => serviceDistrictId = id),
-                        ),
-                      ],
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: address,
-                        enabled: enabled,
-                        maxLength: 200,
-                        decoration: const InputDecoration(
-                          labelText: 'Xizmat ko‘rsatish manzili',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed:
-                            enabled && !addingService ? _pickWorkSample : null,
-                        icon: const Icon(Icons.add_photo_alternate_outlined),
-                        label: const Text('Ish namunasini qo‘shish'),
-                      ),
-                      if (workSamplePreview != null)
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: Image.memory(
-                            workSamplePreview!,
-                            height: 150,
-                            width: double.infinity,
-                            fit: BoxFit.cover,
-                          ),
-                        )
-                      else if (existingWorkSampleUrl != null)
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: Image.network(
-                            existingWorkSampleUrl!.startsWith('http')
-                                ? existingWorkSampleUrl!
-                                : 'https://ishtopchi.uz$existingWorkSampleUrl',
-                            height: 150,
-                            width: double.infinity,
-                            fit: BoxFit.cover,
-                            errorBuilder:
-                                (_, __, ___) => const SizedBox.shrink(),
-                          ),
-                        ),
                       const SizedBox(height: 12),
-                      if (error != null) ...[
-                        _notice(colors, error!, isError: true),
-                        const SizedBox(height: 8),
-                      ],
-                      FilledButton.icon(
-                        onPressed:
-                            enabled && !saving && !addingService
-                                ? _addServiceListing
-                                : null,
-                        icon: const Icon(LucideIcons.save),
-                        label: Text(
-                          addingService || saving
-                              ? 'Saqlanmoqda…'
-                              : 'Xizmatni saqlash',
+                      PremiumCard(
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.home_repair_service_outlined,
+                                  color: accountBlue,
+                                ),
+                                const SizedBox(width: 10),
+                                const Expanded(
+                                  child: Text(
+                                    'Xizmat limiti',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                PremiumStatusBadge(
+                                  label:
+                                      serviceListings.length.toString() +
+                                      ' / 2',
+                                  color: accountBlue,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                for (int i = 0; i < 2; i++)
+                                  Expanded(
+                                    child: Container(
+                                      height: 6,
+                                      margin: const EdgeInsets.symmetric(
+                                        horizontal: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(8),
+                                        color:
+                                            i < serviceListings.length
+                                                ? accountBlue
+                                                : colors.onSurface.withValues(
+                                                  alpha: .10,
+                                                ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                      TextButton(
-                        onPressed:
-                            addingService
-                                ? null
-                                : () => setState(() => showServiceForm = false),
-                        child: const Text('Bekor qilish'),
-                      ),
+                      for (final listing in serviceListings)
+                        _serviceSwitch(listing, enabled),
+                      if (serviceListings.isEmpty && !showServiceForm)
+                        const PremiumEmptyState(
+                          title: 'Hali xizmat qo‘shilmagan',
+                          description:
+                              'Xizmat profilini to‘ldirib, birinchi xizmatingizni qo‘shing.',
+                          icon: LucideIcons.wrench,
+                        ),
+                      if (!showServiceForm && serviceListings.length < 2)
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: accountBlue,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(0, 50),
+                            ),
+                            onPressed:
+                                enabled
+                                    ? () {
+                                      final initialRegionId =
+                                          func
+                                              .userMe
+                                              .value
+                                              .data
+                                              ?.district
+                                              ?.region
+                                              ?.id;
+                                      final initialDistrictId =
+                                          func.userMe.value.data?.district?.id;
+                                      setState(() {
+                                        editingServiceId = null;
+                                        serviceName.clear();
+                                        serviceScope = 'DISTRICT';
+                                        serviceRegionId = initialRegionId;
+                                        serviceDistrictId = initialDistrictId;
+                                        showServiceForm = true;
+                                      });
+                                      if (initialRegionId != null) {
+                                        _selectServiceRegion(
+                                          initialRegionId,
+                                          districtId: initialDistrictId,
+                                        );
+                                      }
+                                    }
+                                    : null,
+                            icon: const Icon(LucideIcons.plus),
+                            label: const Text('Xizmat qo‘shish'),
+                          ),
+                        ),
+                      if (showServiceForm)
+                        PremiumCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const SizedBox(height: 18),
+                              _sectionTitle(
+                                editingServiceId == null
+                                    ? 'Yangi xizmat'
+                                    : 'Xizmatni tahrirlash',
+                              ),
+                              TextField(
+                                controller: serviceName,
+                                maxLength: 80,
+                                enabled: enabled && !addingService,
+                                decoration: const InputDecoration(
+                                  labelText: 'Xizmat nomi',
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: contactPhone,
+                                enabled: enabled && !addingService,
+                                keyboardType: TextInputType.phone,
+                                maxLength: 20,
+                                decoration: const InputDecoration(
+                                  labelText: 'Aloqa telefon raqami',
+                                  prefixIcon: Icon(LucideIcons.phone),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              DropdownButtonFormField<String>(
+                                isExpanded: true,
+                                value: servicePriceType,
+                                decoration: const InputDecoration(
+                                  labelText: 'Narx turi',
+                                ),
+                                items: const [
+                                  DropdownMenuItem(
+                                    value: 'NEGOTIABLE',
+                                    child: Text('Narx kelishiladi'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'FIXED',
+                                    child: Text('Belgilangan narx'),
+                                  ),
+                                ],
+                                onChanged:
+                                    enabled
+                                        ? (value) => setState(
+                                          () =>
+                                              servicePriceType =
+                                                  value ?? 'NEGOTIABLE',
+                                        )
+                                        : null,
+                              ),
+                              if (servicePriceType == 'FIXED') ...[
+                                const SizedBox(height: 10),
+                                TextField(
+                                  controller: servicePrice,
+                                  enabled: enabled && !addingService,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Xizmat narxi (UZS)',
+                                    prefixIcon: Icon(LucideIcons.wallet),
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: workHours,
+                                enabled: enabled && !addingService,
+                                maxLength: 120,
+                                decoration: const InputDecoration(
+                                  labelText: 'Ish vaqti (ixtiyoriy)',
+                                  hintText: 'Masalan, 09:00–18:00',
+                                  prefixIcon: Icon(LucideIcons.clock),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: specialty,
+                                enabled: enabled,
+                                maxLength: 120,
+                                decoration: const InputDecoration(
+                                  labelText: 'Mutaxassislik',
+                                  hintText: 'Masalan, santexnik',
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              TextButton.icon(
+                                onPressed:
+                                    enabled
+                                        ? () => suggestService(context, bio)
+                                        : null,
+                                icon: const Icon(Icons.auto_awesome),
+                                label: const Text('AI bilan tavsif yozish'),
+                              ),
+                              TextField(
+                                controller: bio,
+                                enabled: enabled,
+                                maxLines: 4,
+                                maxLength: 3000,
+                                decoration: const InputDecoration(
+                                  labelText: 'O‘zingiz haqingizda',
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: years,
+                                enabled: enabled,
+                                keyboardType: TextInputType.number,
+                                maxLength: 2,
+                                decoration: const InputDecoration(
+                                  labelText: 'Tajriba (yil)',
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              DropdownButtonFormField<String>(
+                                isExpanded: true,
+                                value: serviceScope,
+                                decoration: const InputDecoration(
+                                  labelText: 'Xizmat hududi',
+                                ),
+                                items: const [
+                                  DropdownMenuItem(
+                                    value: 'COUNTRY',
+                                    child: Text('Butun O‘zbekiston'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'REGION',
+                                    child: Text('Butun viloyat bo‘ylab'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'DISTRICT',
+                                    child: Text('Shahar yoki tuman'),
+                                  ),
+                                ],
+                                onChanged:
+                                    (value) => setState(
+                                      () => serviceScope = value ?? 'DISTRICT',
+                                    ),
+                              ),
+                              if (serviceScope != 'COUNTRY') ...[
+                                const SizedBox(height: 10),
+                                DropdownButtonFormField<int>(
+                                  value: serviceRegionId,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Viloyat',
+                                  ),
+                                  items:
+                                      regions
+                                          .map(
+                                            (r) => DropdownMenuItem<int>(
+                                              value: r['id'] as int,
+                                              child: Text(
+                                                '${r['name']}',
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          )
+                                          .toList(),
+                                  onChanged: _selectServiceRegion,
+                                ),
+                              ],
+                              if (serviceScope == 'DISTRICT') ...[
+                                const SizedBox(height: 10),
+                                DropdownButtonFormField<int>(
+                                  value: serviceDistrictId,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Shahar yoki tuman',
+                                  ),
+                                  items:
+                                      districts
+                                          .map(
+                                            (d) => DropdownMenuItem<int>(
+                                              value: d['id'] as int,
+                                              child: Text(
+                                                '${d['name']}',
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          )
+                                          .toList(),
+                                  onChanged:
+                                      (id) => setState(
+                                        () => serviceDistrictId = id,
+                                      ),
+                                ),
+                              ],
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: address,
+                                enabled: enabled,
+                                maxLength: 200,
+                                decoration: const InputDecoration(
+                                  labelText: 'Xizmat ko‘rsatish manzili',
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed:
+                                    enabled && !addingService
+                                        ? _pickWorkSample
+                                        : null,
+                                icon: const Icon(
+                                  Icons.add_photo_alternate_outlined,
+                                ),
+                                label: const Text('Ish namunasini qo‘shish'),
+                              ),
+                              if (workSamplePreview != null)
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Image.memory(
+                                    workSamplePreview!,
+                                    height: 150,
+                                    width: double.infinity,
+                                    fit: BoxFit.cover,
+                                  ),
+                                )
+                              else if (existingWorkSampleUrl != null)
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Image.network(
+                                    existingWorkSampleUrl!.startsWith('http')
+                                        ? existingWorkSampleUrl!
+                                        : 'https://ishtopchi.uz$existingWorkSampleUrl',
+                                    height: 150,
+                                    width: double.infinity,
+                                    fit: BoxFit.cover,
+                                    errorBuilder:
+                                        (_, __, ___) => const SizedBox.shrink(),
+                                  ),
+                                ),
+                              const SizedBox(height: 12),
+                              if (error != null) ...[
+                                _notice(colors, error!, isError: true),
+                                const SizedBox(height: 8),
+                              ],
+                              FilledButton.icon(
+                                onPressed:
+                                    enabled && !saving && !addingService
+                                        ? _addServiceListing
+                                        : null,
+                                icon: const Icon(LucideIcons.save),
+                                label: Text(
+                                  addingService || saving
+                                      ? 'Saqlanmoqda…'
+                                      : 'Xizmatni saqlash',
+                                ),
+                              ),
+                              TextButton(
+                                onPressed:
+                                    addingService
+                                        ? null
+                                        : () => setState(
+                                          () => showServiceForm = false,
+                                        ),
+                                child: const Text('Bekor qilish'),
+                              ),
+                            ],
+                          ),
+                        ),
                     ],
                     const SizedBox(height: 22),
                     Row(
                       children: [
-                        _sectionTitle('Buyurtmalarim'),
-                        const Spacer(),
+                        Expanded(child: _sectionTitle('Buyurtmalarim')),
                         IconButton(
                           onPressed: enabled ? _load : null,
                           icon: const Icon(LucideIcons.refreshCw),
                         ),
                       ],
                     ),
-                    if (orders.isEmpty)
+                    if (orders.isNotEmpty)
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          for (int i = 0; i < 3; i++)
+                            ChoiceChip(
+                              showCheckmark: false,
+                              label: Text(
+                                const ['Barchasi', 'Jarayonda', 'Yopilgan'][i],
+                              ),
+                              selected: orderFilter == i,
+                              onSelected:
+                                  (_) => setState(() => orderFilter = i),
+                            ),
+                        ],
+                      ),
+                    if (visibleOrders.isEmpty && orders.isNotEmpty)
+                      const PremiumEmptyState(
+                        title: 'Bu holatda buyurtma yo‘q',
+                        icon: LucideIcons.clipboardList,
+                      ),
+                    if (orders.isEmpty && error == null)
                       const PremiumEmptyState(
                         title: 'Hozircha buyurtmalar yo‘q',
                         icon: LucideIcons.clipboardList,
                       ),
-                    ...orders.map((order) => _orderCard(order, enabled)),
+                    ...visibleOrders.map((order) => _orderCard(order, enabled)),
                   ],
                 ),
               ),
@@ -1146,11 +1277,12 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
     final isProvider =
         providerUserId != null && providerUserId == func.userMe.value.data?.id;
     final actions = <Widget>[];
-    if (isProvider && status == 'NEW')
+    if (isProvider && status == 'NEW') {
       actions.add(
         _action('Qabul qilish', () => _changeOrder(id, 'ACCEPTED'), enabled),
       );
-    if (isProvider && status == 'ACCEPTED')
+    }
+    if (isProvider && status == 'ACCEPTED') {
       actions.add(
         _action(
           'Ishni boshlash',
@@ -1158,7 +1290,8 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
           enabled,
         ),
       );
-    if (isProvider && status == 'IN_PROGRESS')
+    }
+    if (isProvider && status == 'IN_PROGRESS') {
       actions.add(
         _action(
           'Bajarildi',
@@ -1166,7 +1299,8 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
           enabled,
         ),
       );
-    if (!isProvider && status == 'AWAITING_CUSTOMER_CONFIRMATION')
+    }
+    if (!isProvider && status == 'AWAITING_CUSTOMER_CONFIRMATION') {
       actions.add(
         _action(
           'Yakunlanganini tasdiqlash',
@@ -1174,21 +1308,27 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
           enabled,
         ),
       );
-    if (['NEW', 'ACCEPTED'].contains(status))
+    }
+    if (['NEW', 'ACCEPTED'].contains(status)) {
       actions.add(
         _action('Bekor qilish', () => _changeOrder(id, 'CANCELLED'), enabled),
       );
+    }
     if (!isProvider &&
         [
           'ACCEPTED',
           'IN_PROGRESS',
           'AWAITING_CUSTOMER_CONFIRMATION',
-        ].contains(status))
+        ].contains(status)) {
       actions.add(_action('Shikoyat qilish', () => _disputeOrder(id), enabled));
+    }
     final reviews = order['reviews'] as List? ?? const [];
-    if (!isProvider && status == 'COMPLETED' && reviews.isEmpty)
+    if (!isProvider && status == 'COMPLETED' && reviews.isEmpty) {
       actions.add(_action('Baholash', () => _reviewOrder(id), enabled));
-    if (isProvider && status == 'COMPLETED' && order['customer_review'] == null)
+    }
+    if (isProvider &&
+        status == 'COMPLETED' &&
+        order['customer_review'] == null) {
       actions.add(
         _action(
           'Mijozni baholash',
@@ -1196,6 +1336,7 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
           enabled,
         ),
       );
+    }
     final chatRoomId = int.tryParse('${order['chat_room_id'] ?? ''}');
     if (chatRoomId != null) {
       actions.insert(
@@ -1205,10 +1346,11 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
             final room = await api.fetchChatRoom(chatRoomId);
             Get.toNamed(AppRoutes.messagesDetail, arguments: room);
           } catch (e) {
-            if (mounted)
+            if (mounted) {
               setState(
                 () => error = _errorMessage(e, 'Suhbatni ochib bo‘lmadi.'),
               );
+            }
           }
         }, enabled),
       );
@@ -1217,9 +1359,23 @@ class _ServiceProviderScreenState extends State<ServiceProviderScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '${order['service_post']?['title'] ?? 'Xizmat buyurtmasi'} · #$id',
-            style: const TextStyle(fontWeight: FontWeight.w700),
+          Row(
+            children: [
+              const CircleAvatar(
+                backgroundColor: Color(0xffe6efff),
+                child: Icon(Icons.receipt_long_outlined, color: accountBlue),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '${order['service_post']?['title'] ?? 'Xizmat buyurtmasi'} · #$id',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 4),
           Text('${order['description'] ?? ''}'),

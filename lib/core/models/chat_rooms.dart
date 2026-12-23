@@ -60,6 +60,7 @@ class PostOwnerRoom {
 class ChatRoom {
   final int id;
   final String? lastMessage;
+  final int? unreadCount;
   final User user1;
   final User user2;
   final Application application;
@@ -70,6 +71,7 @@ class ChatRoom {
   ChatRoom({
     required this.id,
     this.lastMessage,
+    this.unreadCount,
     required this.user1,
     required this.user2,
     required this.application,
@@ -82,6 +84,9 @@ class ChatRoom {
     return ChatRoom(
       id: json['id'],
       lastMessage: json['last_message']?.toString(),
+      unreadCount: int.tryParse(
+        '${json["unread_count"] ?? json["unreadCount"]}',
+      ),
       user1: User.fromJson(json['user1']),
       user2: User.fromJson(json['user2']),
       application: Application.fromJson(json['application']),
@@ -95,6 +100,7 @@ class ChatRoom {
 class ApplicationRoom {
   final int id;
   final String? lastMessage;
+  final int? unreadCount;
   final User user1;
   final User user2;
   final Application application;
@@ -105,6 +111,7 @@ class ApplicationRoom {
   ApplicationRoom({
     required this.id,
     this.lastMessage,
+    this.unreadCount,
     required this.user1,
     required this.user2,
     required this.application,
@@ -117,6 +124,9 @@ class ApplicationRoom {
     return ApplicationRoom(
       id: json['id'],
       lastMessage: json['last_message']?.toString(),
+      unreadCount: int.tryParse(
+        '${json["unread_count"] ?? json["unreadCount"]}',
+      ),
       user1: User.fromJson(json['user1']),
       user2: User.fromJson(json['user2']),
       application: Application.fromJson(json['application']),
@@ -130,6 +140,7 @@ class ApplicationRoom {
 class OtherRoom {
   final int id;
   final String? lastMessage;
+  final int? unreadCount;
   final User user1;
   final User user2;
   final Application? application;
@@ -140,6 +151,7 @@ class OtherRoom {
   OtherRoom({
     required this.id,
     this.lastMessage,
+    this.unreadCount,
     required this.user1,
     required this.user2,
     this.application,
@@ -152,6 +164,9 @@ class OtherRoom {
     return OtherRoom(
       id: json['id'],
       lastMessage: json['last_message']?.toString(),
+      unreadCount: int.tryParse(
+        '${json["unread_count"] ?? json["unreadCount"]}',
+      ),
       user1: User.fromJson(json['user1']),
       user2: User.fromJson(json['user2']),
       application:
@@ -260,6 +275,7 @@ class Post {
   final bool isOpen;
   final String? status;
   final int views;
+  final String? postType;
   final String? jobType;
   final String? employmentType;
   final String createdAt;
@@ -278,6 +294,7 @@ class Post {
     required this.isOpen,
     this.status,
     required this.views,
+    this.postType,
     this.jobType,
     this.employmentType,
     required this.createdAt,
@@ -298,6 +315,7 @@ class Post {
       isOpen: json['is_open'] ?? false,
       status: json['status'] ?? '',
       views: json['views'] ?? 0,
+      postType: json['post_type'],
       jobType: json['job_type'],
       employmentType: json['employment_type'],
       createdAt: json['created_at'] ?? DateTime.now().toIso8601String(),

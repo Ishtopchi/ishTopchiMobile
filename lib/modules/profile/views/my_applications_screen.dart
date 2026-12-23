@@ -1,3 +1,4 @@
+import 'account_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -35,7 +36,9 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
       if (mounted) setState(() => _applications = entries);
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Murojaatlarni yuklab bo‘lmadi. Qayta urinib ko‘ring.');
+        setState(
+          () => _error = 'Murojaatlarni yuklab bo‘lmadi. Qayta urinib ko‘ring.',
+        );
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -47,20 +50,23 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
     if (id is! int) return;
     final approved = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Murojaatni qaytarib olish'),
-        content: const Text('Ushbu ishga yuborgan murojaatingiz bekor qilinadi.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Qoldirish'),
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Murojaatni qaytarib olish'),
+            content: const Text(
+              'Ushbu ishga yuborgan murojaatingiz bekor qilinadi.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Qoldirish'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Qaytarib olish'),
+              ),
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Qaytarib olish'),
-          ),
-        ],
-      ),
     );
     if (approved != true) return;
     try {
@@ -122,84 +128,97 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => AppScreen(
+  Widget build(BuildContext context) => AccountPage(
     title: 'Murojaatlarim',
-    child: _loading
-        ? const Center(child: CircularProgressIndicator())
-        : _error != null
+    child:
+        _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _error != null
             ? AppEmptyState(
-                icon: LucideIcons.circleAlert,
-                title: _error!,
-                actionLabel: 'Qayta urinish',
-                onAction: _reload,
-              )
+              icon: LucideIcons.circleAlert,
+              title: _error!,
+              actionLabel: 'Qayta urinish',
+              onAction: _reload,
+            )
             : _applications.isEmpty
-                ? const AppEmptyState(
-                    icon: LucideIcons.fileText,
-                    title: 'Hozircha murojaatlar yo‘q',
-                    message: 'Ish e’loniga rezyume yuborganingizda u shu yerda ko‘rinadi.',
-                  )
-                : RefreshIndicator(
-                    onRefresh: _reload,
-                    child: ListView.separated(
+            ? const AppEmptyState(
+              icon: LucideIcons.fileText,
+              title: 'Hozircha murojaatlar yo‘q',
+              message:
+                  'Ish e’loniga rezyume yuborganingizda u shu yerda ko‘rinadi.',
+            )
+            : RefreshIndicator(
+              onRefresh: _reload,
+              child: ListView.separated(
+                padding: const EdgeInsets.all(16),
+                itemCount: _applications.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (context, index) {
+                  final application = _applications[index];
+                  final post = application['post'];
+                  final title =
+                      post is Map
+                          ? post['title']?.toString() ?? 'E’lon'
+                          : 'E’lon';
+                  final status = application['status']?.toString();
+                  final message = application['message']?.toString();
+                  return Card(
+                    child: Padding(
                       padding: const EdgeInsets.all(16),
-                      itemCount: _applications.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (context, index) {
-                        final application = _applications[index];
-                        final post = application['post'];
-                        final title = post is Map
-                            ? post['title']?.toString() ?? 'E’lon'
-                            : 'E’lon';
-                        final status = application['status']?.toString();
-                        final message = application['message']?.toString();
-                        return Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(title, style: Theme.of(context).textTheme.titleMedium),
-                                const SizedBox(height: 8),
-                                Text(_status(status), style: TextStyle(
-                                  color: status == 'rejected'
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _status(status),
+                            style: TextStyle(
+                              color:
+                                  status == 'rejected'
                                       ? Theme.of(context).colorScheme.error
                                       : Theme.of(context).colorScheme.primary,
-                                  fontWeight: FontWeight.w600,
-                                )),
-                                const SizedBox(height: 4),
-                                Text(_date(application['created_at'])),
-                                if (message != null && message.trim().isNotEmpty) ...[
-                                  const SizedBox(height: 10),
-                                  Text(message),
-                                ],
-                                const SizedBox(height: 8),
-                                Wrap(spacing: 8, children: [
-                                  TextButton.icon(
-                                    onPressed: () => _openPost(application),
-                                    icon: const Icon(LucideIcons.externalLink),
-                                    label: const Text('E’lonni ko‘rish'),
-                                  ),
-                                  if (application['chat_room_id'] != null)
-                                    TextButton.icon(
-                                      onPressed: () => _openChat(application),
-                                      icon: const Icon(LucideIcons.messageCircle),
-                                      label: const Text('Suhbatni ochish'),
-                                    ),
-                                ]),
-                                if (status == 'pending') ...[
-                                  const SizedBox(height: 8),
-                                  TextButton(
-                                    onPressed: () => _withdraw(application),
-                                    child: const Text('Qaytarib olish'),
-                                  ),
-                                ],
-                              ],
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                        );
-                      },
+                          const SizedBox(height: 4),
+                          Text(_date(application['created_at'])),
+                          if (message != null && message.trim().isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Text(message),
+                          ],
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              TextButton.icon(
+                                onPressed: () => _openPost(application),
+                                icon: const Icon(LucideIcons.externalLink),
+                                label: const Text('E’lonni ko‘rish'),
+                              ),
+                              if (application['chat_room_id'] != null)
+                                TextButton.icon(
+                                  onPressed: () => _openChat(application),
+                                  icon: const Icon(LucideIcons.messageCircle),
+                                  label: const Text('Suhbatni ochish'),
+                                ),
+                            ],
+                          ),
+                          if (status == 'pending') ...[
+                            const SizedBox(height: 8),
+                            TextButton(
+                              onPressed: () => _withdraw(application),
+                              child: const Text('Qaytarib olish'),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
-                  ),
+                  );
+                },
+              ),
+            ),
   );
 }
