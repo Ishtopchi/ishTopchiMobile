@@ -1,6 +1,8 @@
 import '../../../core/utils/home_search.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import '../widgets/home_spotlight.dart';
+import 'worker_search_screen.dart';
+import 'job_matches.dart';
 import 'dart:async';
 
 import 'package:dropdown_button2/dropdown_button2.dart';
@@ -393,6 +395,81 @@ class _MainContentState extends State<MainContent> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Obx(() => _buildHomeCategoryTiles(context)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final stacked =
+                    constraints.maxWidth < 370 ||
+                    MediaQuery.textScalerOf(context).scale(14) > 16;
+                final width =
+                    stacked
+                        ? constraints.maxWidth
+                        : (constraints.maxWidth - 8) / 2;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    SizedBox(
+                      width: width,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 10,
+                          ),
+                        ),
+                        onPressed: () {
+                          FocusScope.of(context).unfocus();
+                          if (ModalRoute.of(context)?.isCurrent == true)
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const JobMatches(),
+                              ),
+                            );
+                        },
+                        icon: const Icon(Icons.work_outline),
+                        label: const Text('Menga mos ishlar'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: width,
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          FocusScope.of(context).unfocus();
+                          if (ModalRoute.of(context)?.isCurrent != true) return;
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder:
+                                  (_) => WorkerSearchScreen(
+                                    load: apiController.searchWorkers,
+                                    loadReady:
+                                        (q, p) => apiController.searchWorkers(
+                                          q,
+                                          p,
+                                          ready: true,
+                                        ),
+                                  ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.person_search_outlined),
+                        label: const Text('Ishchi qidirish'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 10,
+                          ),
+                          minimumSize: const Size.fromHeight(48),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ],
         Obx(() => _activeSelections()),

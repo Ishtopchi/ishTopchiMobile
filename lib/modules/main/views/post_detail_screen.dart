@@ -1,4 +1,6 @@
 import '../../profile/views/account_ui.dart' show accountBar;
+import '../../profile/views/career_actions.dart';
+import '../../ai/views/ai_assistant_screen.dart' as career_ai;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -1126,6 +1128,31 @@ class _PostDetailScreenState extends State<PostDetailScreen>
                       ),
                     ),
                     SizedBox(height: AppDimensions.paddingMedium),
+                    if (widget.post.user?.id != null &&
+                        widget.post.postType == 'JOB' &&
+                        funcController.globalToken.value.isNotEmpty)
+                      EmployerScore(widget.post.user!.id!),
+                    if (widget.post.postType == 'JOB' &&
+                        funcController.globalToken.value.isNotEmpty)
+                      TextButton.icon(
+                        icon: const Icon(Icons.auto_awesome_outlined),
+                        label: const Text('AI bilan moslikni tekshirish'),
+                        onPressed: () {
+                          final info = (widget.post.content ?? '').replaceAll(
+                            RegExp(r'\S+@\S+|\+?\d[\d ()-]{7,}\d'),
+                            '…',
+                          );
+                          final excerpt = String.fromCharCodes(
+                            info.runes.take(500),
+                          );
+                          Get.to(
+                            () => career_ai.AiAssistantScreen(
+                              draft:
+                                  'Vakansiyaga moslikni tahlil qil. ${widget.post.title}. Talablar: $excerpt\nMendan tajribamni so‘ra, so‘ng har talabni solishtir.',
+                            ),
+                          );
+                        },
+                      ),
                     // 9. Xarita - faqat ro'yxatdan o'tgan foydalanuvchilar uchun
                     Obx(
                       () =>

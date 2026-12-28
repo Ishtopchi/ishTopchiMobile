@@ -39,6 +39,9 @@ class ResumesData {
   String? updatedAt;
   String? fileUrl;
   bool isPublic;
+  String? readyArea;
+  int? dailyPay;
+  DateTime? readyUntil;
 
   ResumesData({
     this.id,
@@ -58,6 +61,9 @@ class ResumesData {
           json['is_public'] == true ||
           '${json['is_public']}'.toLowerCase() == 'true' {
     id = json['id'];
+    readyArea=json['area'];
+    dailyPay=json['pay'];
+    readyUntil=DateTime.tryParse('${json['expires']}');
     title = json['title'];
     content = json['content'];
     if (json['education'] != null) {

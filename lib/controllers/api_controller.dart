@@ -14,6 +14,7 @@ import '../core/models/me_stats.dart';
 import '../core/models/message_model.dart';
 import '../core/models/post_model.dart';
 import '../core/models/resumes_model.dart';
+import '../core/models/worker_page.dart';
 import '../core/models/user_me.dart' hide Data;
 import '../core/models/wish_list.dart';
 import '../core/models/chat_rooms.dart' hide Data, Meta;
@@ -1880,6 +1881,44 @@ class ApiController extends GetxController {
   }
 
   // Resumelarni olish ====================================================================================
+  Future<List<Data>> matchingJobs({required String keyword, required bool daily, int? district}) async {
+    final result=await _areaPage([{
+      'post_type':'JOB','limit':100,'page':1,
+      if(keyword.isNotEmpty)'search':keyword,
+      if(daily)'job_type':'DAILY',
+      if(district!=null)'district_id':district,
+    }],'JOB');
+    final me=funcController.userMe.value.data?.id;
+    return result.items.where((p)=>p.isOpen==true && p.status=='APPROVED' && p.postType=='JOB' && (me==null||p.user?.id!=me) && (!daily||p.jobType=='DAILY')).toList();
+  }
+
+  Future<dynamic> career(String path, {String method='GET', Map<String,dynamic>? data}) async {
+    final response=await _dio.request('$_baseUrl/$path',data:data,
+      options:Options(method:method,headers:_serviceAuthHeaders));
+    return response.data['data'];
+  }
+
+  Future<Resumes> searchWorkers(String query, int page,{bool ready=false}) async {
+    final viewer = funcController.userMe.value.data?.id;
+    final token = funcController.getToken();
+    if (token == null || token.isEmpty) throw const WorkerLoginRequired();
+    if (viewer == null) throw StateError('Profil yuklanmagan');
+    final response = await _dio.get(
+      '$_baseUrl/career/workers',
+      queryParameters: {
+        'page': page,
+        'ready': ready ? 1 : 0,
+        if (query.trim().isNotEmpty) 'search': query.trim(),
+      },
+      options: Options(headers: _serviceAuthHeaders),
+    );
+    if (viewer != funcController.userMe.value.data?.id ||
+        token != funcController.getToken()) {
+      throw const WorkerLoginRequired();
+    }
+    return publicWorkerPage(response.data, viewer);
+  }
+
   Future<void> fetchMeResumes({int page = 1, int limit = 10}) async {
     try {
       funcController.isLoading.value = true;

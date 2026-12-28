@@ -187,6 +187,9 @@ void main() {
       grid: true,
     );
     expect(find.text('Xaritadan qidirish'), findsOneWidget);
+    expect(find.text('Ishchi qidirish'), findsOneWidget);
+    final workers = find.widgetWithText(OutlinedButton, 'Ishchi qidirish');
+    expect(tester.getSize(workers).height, greaterThanOrEqualTo(48));
     expect(find.textContaining('AI yordamchi'), findsOneWidget);
     for (final title in [
       'Doimiy ish',
@@ -206,6 +209,15 @@ void main() {
     expect(tester.getSize(categoryCard).height, lessThan(125));
     final search = tester.widget<TextField>(find.byType(TextField).first);
     expect(search.decoration?.hintText, 'Ish va xizmat qidirish');
+    await tester.ensureVisible(workers);
+    await tester.pump();
+    await tester.tap(workers);
+    await tester.tap(workers);
+    await tester.pumpAndSettle();
+    expect(find.text('Kirish'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(workers, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -30,7 +30,8 @@ val flutterVersionName = localProperties.getProperty("flutter.versionName") ?: "
 // aks holda `signReleaseBundle` boʻsh (null) imzo sozlamalari bilan
 // yiqiladi (NullPointerException).
 val keystoreProperties = Properties()
-val keystorePropertiesFile = rootProject.file("key.properties")
+val keystorePropertiesFile = System.getenv("ISHTOPCHI_SIGNING_PROPERTIES")?.let { file(it) }
+    ?: rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
@@ -68,7 +69,7 @@ android {
             if (hasReleaseSigning) {
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
-                storeFile = file(releaseStoreFile!!)
+                storeFile = keystorePropertiesFile.parentFile.resolve("app").resolve(releaseStoreFile!!)
                 storePassword = keystoreProperties.getProperty("storePassword")
             }
         }
@@ -80,11 +81,7 @@ android {
                 if (hasReleaseSigning) {
                     signingConfigs.getByName("release")
                 } else {
-                    logger.lifecycle(
-                        "key.properties topilmadi — release build debug kaliti bilan " +
-                            "imzolanadi (Play Store'ga yuklab boʻlmaydi).",
-                    )
-                    signingConfigs.getByName("debug")
+                    null
                 }
         }
     }

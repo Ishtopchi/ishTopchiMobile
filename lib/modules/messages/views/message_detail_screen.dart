@@ -18,7 +18,9 @@ import '../../profile/views/service_provider_screen.dart';
 import '../controllers/messages_controller.dart';
 
 class MessageDetailScreen extends StatefulWidget {
-  const MessageDetailScreen({super.key});
+  const MessageDetailScreen({super.key,this.initialRoom,this.draft=''});
+  final OtherRoom? initialRoom;
+  final String draft;
 
   @override
   State<MessageDetailScreen> createState() => _MessageDetailScreenState();
@@ -54,7 +56,8 @@ class _MessageDetailScreenState extends State<MessageDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _room = Get.arguments;
+    _room = widget.initialRoom ?? Get.arguments;
+    _textController.text = widget.draft;
     if (_room == null) {
       _profileUnavailable = true;
       _initializing = false;

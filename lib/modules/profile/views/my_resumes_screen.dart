@@ -11,6 +11,8 @@ import '../../../controllers/funcController.dart';
 import '../../../core/models/resumes_model.dart';
 import '../controllers/create_resume_controller.dart';
 import 'create_resume_screen.dart';
+import 'career_actions.dart';
+import 'package:flutter/services.dart';
 
 /// Foydalanuvchining rezyumelari.
 class MyResumesScreen extends StatefulWidget {
@@ -106,6 +108,7 @@ class MyResumesScreenState extends State<MyResumesScreen> {
                         'Rezyumelarni yaratish va boshqarish'.tr,
                       ),
                       _ResumeCount(count: funcController.resumes.length),
+                      ReadyToday(funcController.resumes.toList()),
                     ],
                   );
                 }
@@ -379,6 +382,53 @@ class _ResumeCard extends StatelessWidget {
                     ),
                   ),
                 ],
+                if (Theme.of(context).platform == TargetPlatform.android &&
+                    !GetPlatform.isWeb)
+                  TextButton.icon(
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
+                    label: const Text('PDF saqlash'),
+                    onPressed: () async {
+                      final me = Get.find<FuncController>().userMe.value.data;
+                      final lines = [
+                        resume.title ?? 'Rezyume',
+                        [
+                          me?.firstName,
+                          me?.lastName,
+                        ].whereType<String>().join(' '),
+                        resume.content ?? '',
+                        if (hasExperience) 'Ish tajribasi',
+                        for (final j in resume.experience ?? <Experience>[])
+                          [
+                            j.position,
+                            j.company,
+                            j.period,
+                            j.description,
+                          ].whereType<String>().join(' · '),
+                        if (hasEducation) 'Ta’lim',
+                        for (final e in resume.education ?? <Education>[])
+                          [
+                            e.institution,
+                            e.degree,
+                            e.field,
+                            e.period,
+                          ].whereType<String>().join(' · '),
+                      ];
+                      try {
+                        final saved = await const MethodChannel(
+                          'ishtopchi/pdf',
+                        ).invokeMethod<bool>('save', lines);
+                        if (saved == true && context.mounted)
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('PDF saqlandi')),
+                          );
+                      } catch (_) {
+                        if (context.mounted)
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('PDF saqlanmadi')),
+                          );
+                      }
+                    },
+                  ),
                 if (hasEducation || hasExperience) ...[
                   const SizedBox(height: 12),
                   Row(

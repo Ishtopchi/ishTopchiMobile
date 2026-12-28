@@ -15,7 +15,8 @@ import '../../main/views/post_detail_screen.dart';
 class AiAssistantScreen extends StatefulWidget {
   final bool resume;
 
-  const AiAssistantScreen({super.key, this.resume = false});
+  final String draft;
+  const AiAssistantScreen({super.key, this.resume = false, this.draft = ''});
 
   @override
   State<AiAssistantScreen> createState() => _AiAssistantScreenState();
@@ -37,6 +38,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
   @override
   void initState() {
     super.initState();
+    _input.text = widget.draft;
     _load();
   }
 
@@ -113,7 +115,12 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
       setState(() => _error = 'Qidiruv uchun telefon raqamini olib tashlang.');
       return;
     }
-    final quick = widget.resume ? null : simpleLookup(message);
+    final quick =
+        widget.resume ||
+                widget.draft.isNotEmpty ||
+                message.contains('ish suhbatiga')
+            ? null
+            : simpleLookup(message);
     if (quick == null && (!_enabled || _remaining < 1)) {
       setState(
         () =>
@@ -489,6 +496,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen> {
                                       'Qo‘qonda ish kerak',
                                       'Qo‘qonda santexnik xizmati kerak',
                                       'Masofaviy ish kerak',
+                                      'Meni ish suhbatiga tayyorlang',
                                     ])
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 8),

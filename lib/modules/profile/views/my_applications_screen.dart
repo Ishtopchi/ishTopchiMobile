@@ -1,4 +1,5 @@
 import 'account_ui.dart';
+import 'career_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -206,6 +207,14 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
                                 ),
                             ],
                           ),
+                          if (status == 'accepted' && application['id'] is int)
+                            TextButton.icon(
+                              onPressed:
+                                  () =>
+                                      rateEmployer(context, application['id']),
+                              icon: const Icon(Icons.star_outline),
+                              label: const Text('Ish beruvchini baholash'),
+                            ),
                           if (status == 'pending') ...[
                             const SizedBox(height: 8),
                             TextButton(

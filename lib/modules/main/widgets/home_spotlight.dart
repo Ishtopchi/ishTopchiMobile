@@ -1,4 +1,5 @@
 import '../../../common/widgets/ishtopchi_logo.dart';
+import '../../profile/views/premium_trial.dart';
 import '../../../common/widgets/social_links.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -42,7 +43,7 @@ class _SpotlightState extends State<HomeSpotlight> {
   ];
   Future<void> open(int i) async {
     if (i == 0) {
-      Get.to(() => const SupportScreen());
+      Get.to(() => trialEnabled ? const PremiumTrial() : const SupportScreen());
       return;
     }
     try {

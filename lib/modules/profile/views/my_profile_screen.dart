@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'premium_trial.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -525,7 +526,7 @@ class MyProfileScreenState extends State<MyProfileScreen> {
                     ),
                     child: ListTile(
                       visualDensity: VisualDensity.compact,
-                      onTap: () => Get.to(() => const SupportScreen()),
+                      onTap: () => Get.to(() => trialEnabled ? const PremiumTrial() : const SupportScreen()),
                       leading: const Icon(
                         LucideIcons.crown,
                         color: Colors.amber,
@@ -539,7 +540,7 @@ class MyProfileScreenState extends State<MyProfileScreen> {
                         ),
                       ),
                       subtitle: Text(
-                        'Imkoniyatlar haqida so‘rash'.tr,
+                        trialEnabled ? 'Bepul sinov · Namuna' : 'Imkoniyatlar haqida so‘rash'.tr,
                         style: const TextStyle(color: Colors.white),
                       ),
                       trailing: const Icon(
