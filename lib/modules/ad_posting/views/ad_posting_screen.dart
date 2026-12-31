@@ -83,7 +83,7 @@ class _AdPostingScreenState extends State<AdPostingScreen>
   final _categoryFieldKey = GlobalKey<FormFieldState>();
   final _otherSpecialtyFieldKey = GlobalKey<FormFieldState>();
   final _regionFieldKey = GlobalKey<FormFieldState>();
-  final _districtFieldKey = GlobalKey<FormFieldState>();
+  var _districtFieldKey = GlobalKey<FormFieldState>();
   final _locationTitleFieldKey =
       GlobalKey<FormFieldState>(); // Yangi kalit manzil matn maydoni uchun
   final _locationFieldKey = GlobalKey<FormFieldState>(); // Xarita maydoni uchun
@@ -1488,7 +1488,10 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                       ),
                     ],
                   ),
-                SizedBox(height: AppDimensions.paddingMedium),
+                if (_isServiceAd
+                    ? controller.servicePriceType.value == 'FIXED'
+                    : _fixed)
+                  SizedBox(height: AppDimensions.paddingMedium),
                 if (_selectedAdKind == 'SERVICE') ...[
                   LayoutBuilder(
                     builder: (context, constraints) {
@@ -1550,6 +1553,8 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                     controller.selectedRegionId,
                     LucideIcons.map,
                     (value) {
+                      if (value == controller.selectedRegionId.value) return;
+                      _districtFieldKey = GlobalKey<FormFieldState>();
                       controller.selectedRegionId.value = value;
                       if (value != null) {
                         controller.loadDistricts(int.parse(value));
@@ -1567,35 +1572,42 @@ class _AdPostingScreenState extends State<AdPostingScreen>
                                 : null,
                     fieldKey: _regionFieldKey,
                   ),
-                  SizedBox(height: AppDimensions.paddingMedium),
-                  Obx(
-                    () =>
-                        controller.isLoadingDistricts.value
-                            ? SizedBox(
-                              height: AppDimensions.buttonHeight,
-                              child: Center(
-                                child: CircularProgressIndicator(
-                                  color: AppColors.iconColor,
-                                  strokeWidth: 2,
-                                ),
+                  Obx(() {
+                    final region = controller.selectedRegionId.value;
+                    if (region == null) return const SizedBox.shrink();
+                    return Padding(
+                      padding: EdgeInsets.only(
+                        top: AppDimensions.paddingMedium,
+                      ),
+                      child:
+                          controller.isLoadingDistricts.value
+                              ? const LinearProgressIndicator()
+                              : controller.districts.isEmpty
+                              ? TextButton.icon(
+                                onPressed:
+                                    () => controller.loadDistricts(
+                                      int.parse(region),
+                                    ),
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Tumanlarni qayta yuklash'),
+                              )
+                              : _buildDropdownField<String>(
+                                context,
+                                '${'Tuman'.tr} *',
+                                controller.districts,
+                                controller.selectedDistrictId,
+                                LucideIcons.mapPin,
+                                (value) =>
+                                    controller.selectedDistrictId.value = value,
+                                validator:
+                                    (value) =>
+                                        value == null
+                                            ? 'Tuman tanlanishi shart'.tr
+                                            : null,
+                                fieldKey: _districtFieldKey,
                               ),
-                            )
-                            : _buildDropdownField<String>(
-                              context,
-                              '${'Tuman'.tr} *',
-                              controller.districts,
-                              controller.selectedDistrictId,
-                              LucideIcons.mapPin,
-                              (value) =>
-                                  controller.selectedDistrictId.value = value,
-                              validator:
-                                  (value) =>
-                                      value == null
-                                          ? 'Tuman tanlanishi shart'.tr
-                                          : null,
-                              fieldKey: _districtFieldKey,
-                            ),
-                  ),
+                    );
+                  }),
                   SizedBox(height: AppDimensions.paddingMedium),
                   _buildTextField(
                     context,

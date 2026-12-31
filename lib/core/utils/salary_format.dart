@@ -20,6 +20,11 @@ String formatSalary(dynamic value) {
   return grouped.toString();
 }
 
+int? parseServicePrice(String raw) {
+  final value = int.tryParse(raw.replaceAll(' ', ''));
+  return value != null && value > 0 && value <= 9999999999999 ? value : null;
+}
+
 String salaryDigits(String value) => value.replaceAll(RegExp(r'\D'), '');
 
 class SalaryInputFormatter extends TextInputFormatter {

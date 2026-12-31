@@ -179,7 +179,10 @@ class ApiController extends GetxController {
   // Viloyatlarni olish
   Future<List<Map<String, dynamic>>> fetchRegions() async {
     try {
-      final response = await _dio.get('$_baseUrl/regions');
+      final response = await _dio.get(
+        '$_baseUrl/regions',
+        queryParameters: {'page': 1, 'limit': 1000},
+      );
 
       if (response.statusCode == 200) {
         return _extractListItems(response.data);
@@ -1881,24 +1884,52 @@ class ApiController extends GetxController {
   }
 
   // Resumelarni olish ====================================================================================
-  Future<List<Data>> matchingJobs({required String keyword, required bool daily, int? district}) async {
-    final result=await _areaPage([{
-      'post_type':'JOB','limit':100,'page':1,
-      if(keyword.isNotEmpty)'search':keyword,
-      if(daily)'job_type':'DAILY',
-      if(district!=null)'district_id':district,
-    }],'JOB');
-    final me=funcController.userMe.value.data?.id;
-    return result.items.where((p)=>p.isOpen==true && p.status=='APPROVED' && p.postType=='JOB' && (me==null||p.user?.id!=me) && (!daily||p.jobType=='DAILY')).toList();
+  Future<List<Data>> matchingJobs({
+    required String keyword,
+    required bool daily,
+    int? district,
+  }) async {
+    final result = await _areaPage([
+      {
+        'post_type': 'JOB',
+        'limit': 100,
+        'page': 1,
+        if (keyword.isNotEmpty) 'search': keyword,
+        if (daily) 'job_type': 'DAILY',
+        if (district != null) 'district_id': district,
+      },
+    ], 'JOB');
+    final me = funcController.userMe.value.data?.id;
+    return result.items
+        .where(
+          (p) =>
+              p.isOpen == true &&
+              p.status == 'APPROVED' &&
+              p.postType == 'JOB' &&
+              (me == null || p.user?.id != me) &&
+              (!daily || p.jobType == 'DAILY'),
+        )
+        .toList();
   }
 
-  Future<dynamic> career(String path, {String method='GET', Map<String,dynamic>? data}) async {
-    final response=await _dio.request('$_baseUrl/$path',data:data,
-      options:Options(method:method,headers:_serviceAuthHeaders));
+  Future<dynamic> career(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
+  }) async {
+    final response = await _dio.request(
+      '$_baseUrl/$path',
+      data: data,
+      options: Options(method: method, headers: _serviceAuthHeaders),
+    );
     return response.data['data'];
   }
 
-  Future<Resumes> searchWorkers(String query, int page,{bool ready=false}) async {
+  Future<Resumes> searchWorkers(
+    String query,
+    int page, {
+    bool ready = false,
+  }) async {
     final viewer = funcController.userMe.value.data?.id;
     final token = funcController.getToken();
     if (token == null || token.isEmpty) throw const WorkerLoginRequired();

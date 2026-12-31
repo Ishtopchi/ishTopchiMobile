@@ -1,3 +1,4 @@
+import '../../../core/utils/district_options.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -327,6 +328,7 @@ class AdPostingController extends GetxController {
         regions.any((r) => r["id"].toString() == regionId)) {
       selectedRegionId.value = regionId;
       await loadDistricts(int.tryParse(regionId) ?? 0);
+      if (selectedRegionId.value != regionId) return adKind;
       final districtId = draft['district_id']?.toString();
       selectedDistrictId.value =
           districts.any((district) => district['id'].toString() == districtId)
@@ -393,8 +395,8 @@ class AdPostingController extends GetxController {
       final fetchedRegions = await apiController.fetchRegions();
       if (fetchedRegions.isNotEmpty) {
         regions.value = fetchedRegions;
-        selectedRegionId.value = fetchedRegions.first['id'].toString();
-        await loadDistricts(int.parse(selectedRegionId.value!));
+        if (selectedRegionId.value != null)
+          await loadDistricts(int.parse(selectedRegionId.value!));
       }
     } catch (e) {
       ShowToast.show('Xato', 'Viloyatlarni yuklashda xato yuz berdi', 3, 1);
@@ -475,14 +477,17 @@ class AdPostingController extends GetxController {
     districts.clear();
     try {
       isLoadingDistricts.value = true;
-      final fetchedDistricts = await apiController.fetchDistricts(regionId);
-      if (request != _districtsRequest) return;
-      districts.value = fetchedDistricts;
-      if (fetchedDistricts.isNotEmpty) {
-        selectedDistrictId.value = fetchedDistricts.first['id'].toString();
-      } else {
-        selectedDistrictId.value = null;
-      }
+      var rows = districtOptions(regionId, regions);
+      if (rows.isEmpty)
+        rows = districtOptions(
+          regionId,
+          regions,
+          await apiController.fetchDistricts(regionId),
+        );
+      if (request != _districtsRequest ||
+          selectedRegionId.value != regionId.toString())
+        return;
+      districts.assignAll(rows);
     } catch (e) {
       ShowToast.show('Xato', 'Tumanlarni yuklashda xato yuz berdi', 3, 1);
     } finally {
